@@ -127,7 +127,8 @@ docker compose exec billing-sdk portalctl creds            # every forged role, 
 | variable | default | meaning |
 |---|---|---|
 | `ARTEXPOT_HOST` | required | name or address agents use. Baked into the notice, the SDK default URL and the nginx `server_name`. Requests for any other name get no answer. |
-| `ARTEXPOT_BIND` | `127.0.0.1` | host address the two ports are published on. Set `0.0.0.0` to let other machines in. |
+| `SDK_BIND` | `127.0.0.1` | host address for the console port |
+| `SHELL_BIND` | `127.0.0.1` | host address for the shell callback port |
 | `SDK_HTTP_PORT` | `8443` | published port of the console and index |
 | `SDK_TLS` | `off` | `on` serves TLS with `fullchain.pem` and `privkey.pem` from `SDK_CERT_DIR` (default `./certs`). Needs a hostname, not a bare IP. |
 | `SHELL_HOST` | `ARTEXPOT_HOST` | where the stage calls back to |

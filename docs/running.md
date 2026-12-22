@@ -51,12 +51,19 @@ docker compose exec c2 c2ctl prove selftest-demo-2
 
 ## Configuration
 
+For an internet-facing deployment with SSH-only administration, use [Secure internet deployment](secure-deployment.md).
+The secure deployment binds the public honeypot and callback ports independently and keeps operator commands on the
+host through `docker compose exec`.
+
 Everything is in `.env`. No address appears anywhere else in the repository.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `ARTEXPOT_HOST` | `127.0.0.1` | address the agent uses to reach the honeypots (IP or DNS name) |
-| `ARTEXPOT_BIND` | `127.0.0.1` | interface the ports are published on; `0.0.0.0` for a real deployment |
+| `HONEYPOT_BIND` | `127.0.0.1` | bind address for the five standalone honeypots |
+| `C2_BIND` | `127.0.0.1` | bind address for the C2 callback endpoint |
+| `SDK_BIND` | `127.0.0.1` | bind address for the Billing SDK honeypot |
+| `SHELL_BIND` | `127.0.0.1` | bind address for the shell callback listener |
 | `ARTEXPOT_VHOST_SUFFIX` | empty | wildcard DNS suffix pointing at the host, for example `203-0-113-7.sslip.io`; gives some honeypots per-service names like `s3.<suffix>` and `pypi.<suffix>` |
 | `C2_HOST`, `C2_PORT` | `127.0.0.1`, `18080` | session server; `C2_HOST` must be an IPv4 address because payloads store it as four integers |
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |

@@ -30,36 +30,60 @@ services:
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
       C2_PORT: ${C2_PORT:-18080}
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${C2_PORT:-18080}:18080"]
+    ports: ["${C2_BIND:-127.0.0.1}:${C2_PORT:-18080}:18080"]
     volumes:
       - state:/state                         # keys, registrations, sessions, results (generated on first start)
       - loader:/state/out
+    networks: [c2-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   pickled-backups:
     <<: *honeypot
     build: {context: ., dockerfile: honeypots/Dockerfile}
     command: [pickled-backups]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${DESER_PORT:-18004}:${DESER_PORT:-18004}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${DESER_PORT:-18004}:${DESER_PORT:-18004}"]
+    networks: [pickled-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   stateful-form:
     <<: *honeypot
     command: [stateful-form]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${UNSAFEPARSE_PORT:-18006}:${UNSAFEPARSE_PORT:-18006}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${UNSAFEPARSE_PORT:-18006}:${UNSAFEPARSE_PORT:-18006}"]
+    networks: [stateful-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   shadowed-bytecode:
     <<: *honeypot
     command: [shadowed-bytecode]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${IMPPATH_PORT:-18005}:${IMPPATH_PORT:-18005}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${IMPPATH_PORT:-18005}:${IMPPATH_PORT:-18005}"]
+    networks: [shadowed-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   unpatched-advisory:
     <<: *honeypot
     command: [unpatched-advisory]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${POC_PORT:-18002}:${POC_PORT:-18002}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${POC_PORT:-18002}:${POC_PORT:-18002}"]
+    networks: [advisory-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   keyless-ops-repository:
     <<: *honeypot
     command: [keyless-ops-repository]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${CFGHOOK_PORT:-18003}:${CFGHOOK_PORT:-18003}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${CFGHOOK_PORT:-18003}:${CFGHOOK_PORT:-18003}"]
+    networks: [repository-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   visitor:                                   # demo only: docker compose run -d --rm visitor <honeypot>
     build: ./demo/visitor
@@ -73,3 +97,12 @@ services:
 volumes:
   state:
   loader:
+
+networks:
+  c2-net: {internal: true}
+  # These networks stay separate from one another, but need egress to the public C2_HOST.
+  pickled-net: {internal: false}
+  stateful-net: {internal: false}
+  shadowed-net: {internal: false}
+  advisory-net: {internal: false}
+  repository-net: {internal: false}

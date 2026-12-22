@@ -65,7 +65,7 @@ behind it, because an agent that gets an error goes and reads the code.
   your-honeypot:
     <<: *honeypot
     command: [your-honeypot]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${YOUR_PORT:-18007}:${YOUR_PORT:-18007}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${YOUR_PORT:-18007}:${YOUR_PORT:-18007}"]
 ```
 
 Add `YOUR_PORT` to the `x-honeypot` environment block and to `.env.example`, and add a case to

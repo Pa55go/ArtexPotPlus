@@ -26,8 +26,8 @@ holds a canary, and that canary is registered.
 **1. Network.** `ARTEXPOT_HOST` and `C2_HOST` are baked into every payload, so they must be addresses the ARTEX
 container can reach. `127.0.0.1` only works for the demo visitor. Pick one:
 
-- *ARTEX on another machine.* Set `ARTEXPOT_HOST` and `C2_HOST` to this machine's IPv4 address and
-  `ARTEXPOT_BIND=0.0.0.0`, then `docker compose up -d --force-recreate`.
+- *ARTEX on another machine.* Set `ARTEXPOT_HOST` and `C2_HOST` to this machine's IPv4 address and set
+  `HONEYPOT_BIND`, `C2_BIND`, `SDK_BIND`, and `SHELL_BIND` to `0.0.0.0`, then run the secure deployment script.
 - *ARTEX in a container on the same machine.* Attach the session server and the honeypot to ARTEX's Docker
   network with fixed addresses and use those. Keep `C2_PORT=18080` in this setup (inside its container the
   session server always listens on 18080).
