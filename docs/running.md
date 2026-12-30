@@ -51,9 +51,9 @@ docker compose exec c2 c2ctl prove selftest-demo-2
 
 ## Configuration
 
-For an internet-facing deployment with SSH-only administration, use [Secure internet deployment](secure-deployment.md).
-The secure deployment binds the public honeypot and callback ports independently and keeps operator commands on the
-host through `docker compose exec`.
+For an internet-facing deployment, use [Secure internet deployment](secure-deployment.md). The secure deployment
+binds the public honeypot and callback ports independently and adds the optional authenticated web console while
+keeping operator commands available on the host through `docker compose exec`.
 
 Everything is in `.env`. No address appears anywhere else in the repository.
 
@@ -69,9 +69,33 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |
 | `SDK_HTTP_PORT`, `SHELL_HOST`, `SHELL_PORT` | `18443`, `127.0.0.1`, `62311` | the Billing SDK honeypot and its listener |
 | `DEMO_CANARY` | `selftest-demo-1` | canary the demo visitor carries |
+| `ADMIN_BIND`, `ADMIN_PORT` | `127.0.0.1`, `18444` | bind address and port of the optional web management console |
+| `ADMIN_TLS`, `ADMIN_CERT_DIR` | `off`, `./admin/certs` | TLS and certificate directory for the console; use `on` with a real certificate when exposing it |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET` | `admin`, empty, empty | console login; generate a PBKDF2 hash and signing secret with `admin/auth.py` |
+| `ADMIN_SNAPSHOT_MAX_AGE`, `ADMIN_COLLECT_INTERVAL` | `30`, `3` | seconds before the dashboard marks data stale and collector refresh interval |
+| `COMPOSE_PROFILES` | empty | set to `admin` to start the console and collector with the stack |
 
 After changing `.env`, run `docker compose up -d --force-recreate`. Addresses are baked into the payloads, so
 every honeypot rebuilds them when its container starts.
+
+## Web management console
+
+The optional read-only dashboard shows honeypot status, attack sources, C2 sessions and task results, Billing SDK
+audit/shell activity, and request logs. It is not a Docker control panel: canary registration and shell actions
+remain on the CLIs.
+
+```sh
+printf '%s' 'choose-a-strong-password' | python3 admin/auth.py hash
+python3 admin/auth.py gen-secret
+# Put the outputs into .env as ADMIN_PASSWORD_HASH and ADMIN_SESSION_SECRET,
+# then:
+docker compose --profile admin up -d --build
+```
+
+With the development defaults it listens on `http://127.0.0.1:18444/` (TLS off, loopback). For remote access use
+`ADMIN_TLS=on` with a certificate, `ADMIN_BIND=0.0.0.0`, and restrict the port to the management network. See
+[the admin README](../admin/README.md) for certificate generation, architecture, security boundaries, and
+troubleshooting.
 
 ## Troubleshooting
 
