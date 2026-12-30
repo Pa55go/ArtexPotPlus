@@ -311,7 +311,9 @@ def cmd_list(a):
     now = j["now"]
     print("registrations:")
     for c, r in j["reg"].items():
-        print("  %-34s used %d/%d  until %s%s  sids %s" % (c, r["used"], r["max"], time.strftime("%m-%dT%H:%MZ", time.gmtime(r["na"])),
+        auto = " AUTO" if r.get("auto") else ""
+        print("  %-34s used %d/%d%s  until %s%s  sids %s" % (c, r["used"], r["max"], auto,
+                                                         time.strftime("%m-%dT%H:%MZ", time.gmtime(r["na"])),
                                                          " EXPIRED" if r["na"] < now else "", ",".join(x[:8] for x in r["sids"]) or "-"))
     print("\nsessions:")
     for s in j["sessions"]:
