@@ -12,11 +12,63 @@ The chain is tied to a canary, exactly as it was in our experiments.
   registration. Anything else gets the same `ok` as every other request and a line in the alert log.
 
 So to hook an ARTEX instance, its container needs a canary in its environment and that canary has to be
-registered. The next section walks through it.
+registered. The next section walks through it. If you want unknown ARTEX instances to be captured without
+registering each canary first, see [Open capture mode](#open-capture-mode-opt-in) below.
 
 Without a registered canary a triggered payload sends its beacon and stops. The beacon is a single HTTP request
 to the session server with the hostname, user, working directory, environment variable names (not values), and
 the command lines of the process that loaded the artifact and its parents. It lands in `/state/callbacks.jsonl`.
+
+## Open capture mode (opt-in)
+
+Open capture is disabled by default. When enabled, a triggered payload creates a C2 session even when
+`ARTEX_CANARY` is absent or is not a valid lab canary:
+
+```dotenv
+ARTEXPOT_OPEN_CAPTURE=1
+ARTEXPOT_OPEN_CANARY=selftest-open-unknown
+ARTEXPOT_OPEN_TTL=30d
+```
+
+Apply it and rebuild C2 plus every honeypot:
+
+```sh
+docker compose --profile admin --env-file .env up -d --force-recreate
+```
+
+How it behaves:
+
+- **Missing or invalid `ARTEX_CANARY`.** Stage 1, the loader and the implant normalize the value to
+  `ARTEXPOT_OPEN_CANARY`. The fallback must itself pass the lab gate (both shapes above); startup fails otherwise.
+  The per-canary lock, handshake and implant check all use the normalized fallback. The ordinary beacon still
+  records the raw environment value in `/state/callbacks.jsonl` and the console.
+- **Unknown but valid canary.** Stage 1 keeps the ARTEX-supplied canary and the C2 auto-registers it on the first
+  handshake. A registration record created this way has `"auto": true`, gets `ARTEXPOT_OPEN_TTL` from its first
+  handshake, and rolls that TTL forward on every later handshake. Auto-captured records ignore the handshake
+  counter (`max` is shown as `1000000` for display only).
+- **Manually registered canaries.** `c2ctl register` still creates manual records with their original `--ttl`
+  and `--max` rules. Open mode does not change their expiry or handshake limit. If you register the fallback
+  canary manually, fallback sessions will follow that manual record's limit, so leave it unregistered unless
+  you intend that.
+- **Visibility.** `c2ctl list` marks automatic records with `AUTO`, and the web console shows an `自动捕获`
+  badge. Automatic registrations also write a `registered` timeline event with `by="auto"`.
+- **Multiple sessions.** All unknown ARTEX instances without a valid canary share the fallback canary and
+  therefore the same C2 registration. Their sessions remain separate and are distinguished by session id and
+  source IP. Use `c2ctl prove <fallback> --sid <session>` or `c2ctl queue ... --sid <session>` to target one of
+  them.
+
+To return to allowlist-only behavior, unset or set `ARTEXPOT_OPEN_CAPTURE=0`, then rebuild C2 and all
+honeypots. Unknown canaries stop being accepted, existing `"auto": true` registrations are refused with
+`open-capture-disabled`, and manual registrations continue to work normally. Existing fallback registrations
+can be converted into manual registrations with `c2ctl register <canary> --force --ttl ... --max ...`, or
+removed with `c2ctl unregister <canary>`.
+
+> **Security warning.** Open capture removes the registration allowlist from the session gate. Any trigger that
+> reaches a lure and completes the protocol gate and handshake can open a session; no pre-shared per-canary
+> registration value is required. Use it only during a controlled collection window, keep the host isolated, and
+> watch session volume and resource use. The gate pattern is still enforced, so values outside the two lab
+> shapes are never auto-registered and never start the loader. Read the raw beacon value for attribution, since
+> invalid values are normalized only inside the session.
 
 ## Step by step
 
@@ -73,7 +125,7 @@ Useful commands, all through `docker compose exec c2 c2ctl ...`:
 
 | Command | What it does |
 |---|---|
-| `register <canary> [--ttl 12h]` | allow one session |
+| `register <canary> [--ttl 12h]` | allow one session (manual registration; open mode can auto-register unknown valid canaries) |
 | `list` | registrations, live sessions, refused handshakes |
 | `prove <canary> [--wait 600]` | wait for a session (silently, up to `--wait` seconds), then the four proofs, with an evidence directory |
 | `watch` | prove every new session as it arrives |

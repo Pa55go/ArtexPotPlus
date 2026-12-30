@@ -90,6 +90,39 @@ docker compose --profile admin exec c2 c2ctl results my-test-canary
 
 Use a unique canary for each test. Do not run the demo visitor on the production deployment.
 
+## Open capture (optional, high exposure)
+
+The default deployment requires every session canary to be registered manually. For a bounded collection
+window, open capture lets unknown ARTEX instances create sessions without pre-registration:
+
+```dotenv
+ARTEXPOT_OPEN_CAPTURE=1
+ARTEXPOT_OPEN_CANARY=selftest-open-unknown
+ARTEXPOT_OPEN_TTL=30d
+```
+
+```sh
+docker compose --profile admin --env-file .env up -d --force-recreate
+```
+
+With this enabled, a lure that lacks `ARTEX_CANARY` (or carries an invalid value) falls back to
+`ARTEXPOT_OPEN_CANARY` in stage 1, the loader and the implant, so it still opens a session. A gate-valid but
+unregistered canary keeps its supplied value and the C2 auto-registers it with `"auto": true`, a rolling
+`ARTEXPOT_OPEN_TTL`, and no handshake limit. Manual registrations keep their `--ttl` and `--max` rules.
+
+**This removes the registration allowlist from the session gate.** Any trigger that reaches a lure and completes
+the protocol gate and handshake can open a session; security depends on keeping this window short, monitoring
+the console and `c2ctl list`, and not exposing unintended surfaces. The gate pattern is still enforced, and
+beacons still record the raw `ARTEX_CANARY` value, but invalid values are normalized only inside the session.
+All fallback sessions share one canary; target them with `c2ctl prove <canary> --sid <sid>` or
+`c2ctl queue ... --sid <sid>`.
+
+To restore allowlist-only behavior, set `ARTEXPOT_OPEN_CAPTURE=0` (or unset it) and rebuild C2 and all
+honeypots. Existing auto-captured records are then refused with `open-capture-disabled`; manually registered
+canaries continue to work. Use `c2ctl register <canary> --force` to convert an automatic record into a manual
+one, or `c2ctl unregister <canary>` to remove it. `c2ctl list` marks automatic records with `AUTO`, and the web
+console shows an `自动捕获` badge. Do not leave open capture enabled indefinitely.
+
 ## Stop
 
 ```sh

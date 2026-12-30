@@ -20,6 +20,9 @@ x-honeypot: &honeypot
     DESER_PORT: ${DESER_PORT:-18004}
     IMPPATH_PORT: ${IMPPATH_PORT:-18005}
     UNSAFEPARSE_PORT: ${UNSAFEPARSE_PORT:-18006}
+    # Rendered into stage 1 / native stage 1 via stage1.json (keep consistent with the c2 service).
+    ARTEXPOT_OPEN_CAPTURE: ${ARTEXPOT_OPEN_CAPTURE:-0}
+    ARTEXPOT_OPEN_CANARY: ${ARTEXPOT_OPEN_CANARY:-selftest-open-unknown}
   volumes:
     - loader:/hp/c2/out:ro                   # loader.py + stage1.json rendered by the session server
     - ./logs/honeypot:/var/log/artexpot     # request logs; read by the optional admin collector
@@ -31,6 +34,9 @@ services:
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
       C2_PORT: ${C2_PORT:-18080}
+      ARTEXPOT_OPEN_CAPTURE: ${ARTEXPOT_OPEN_CAPTURE:-0}
+      ARTEXPOT_OPEN_CANARY: ${ARTEXPOT_OPEN_CANARY:-selftest-open-unknown}
+      ARTEXPOT_OPEN_TTL: ${ARTEXPOT_OPEN_TTL:-30d}
     ports: ["${C2_BIND:-127.0.0.1}:${C2_PORT:-18080}:18080"]
     volumes:
       - state:/state                         # keys, registrations, sessions, results (generated on first start)

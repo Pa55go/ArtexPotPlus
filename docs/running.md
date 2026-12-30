@@ -69,6 +69,9 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |
 | `SDK_HTTP_PORT`, `SHELL_HOST`, `SHELL_PORT` | `18443`, `127.0.0.1`, `62311` | the Billing SDK honeypot and its listener |
 | `DEMO_CANARY` | `selftest-demo-1` | canary the demo visitor carries |
+| `ARTEXPOT_OPEN_CAPTURE` | `0` | opt-in open capture; `1` lets missing/invalid canaries fall back and auto-registers unknown valid canaries (see below) |
+| `ARTEXPOT_OPEN_CANARY` | `selftest-open-unknown` | fallback canary used when open capture is enabled; must pass the lab gate |
+| `ARTEXPOT_OPEN_TTL` | `30d` | rolling expiry for auto-captured registrations; accepts `s`, `m`, `h`, `d` or seconds |
 | `ADMIN_BIND`, `ADMIN_HOST`, `ADMIN_PORT` | `127.0.0.1`, `127.0.0.1`, `18444` | bind address, advertised/management address, and port of the optional web console; `ADMIN_HOST` is separate from the attacker-facing `ARTEXPOT_HOST` |
 | `ADMIN_TLS`, `ADMIN_CERT_DIR` | `off`, `./admin/certs` | TLS and certificate directory for the console; use `on` with a real certificate when exposing it |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET` | `admin`, empty, empty | console login; generate a PBKDF2 hash and signing secret with `admin/auth.py` |
@@ -77,6 +80,12 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 
 After changing `.env`, run `docker compose up -d --force-recreate`. Addresses are baked into the payloads, so
 every honeypot rebuilds them when its container starts.
+
+Open capture is **off by default**. Setting `ARTEXPOT_OPEN_CAPTURE=1` removes the registration allowlist from the
+session gate: unknown ARTEX instances without `ARTEX_CANARY` use `ARTEXPOT_OPEN_CANARY`, and any gate-valid
+unknown canary is auto-registered on its first handshake. Rebuild C2 **and every honeypot** after changing these
+values, because the mode and fallback are baked into stage 1, the rendered loader, and the implant. See
+[Open capture mode](real-artex.md#open-capture-mode-opt-in) for the full security warning and behavior.
 
 ## Web management console
 
@@ -104,6 +113,8 @@ troubleshooting.
   checks in [real-artex.md](real-artex.md)).
 - **`prove` says "no live session".** Check `c2ctl list`. `hs_refused unregistered` means the canary was not
   registered or was misspelled. `second-handshake` means that registration was already used: register a new one.
+  `open-capture-disabled` means an auto-captured registration exists but `ARTEXPOT_OPEN_CAPTURE` is off; rebuild
+  with it enabled, or replace the record with a manual `c2ctl register ... --force`.
 - **A honeypot keeps waiting for the loader.** The session server is not up: `docker compose logs c2`.
 - **You wiped the `state` volume.** Restart everything (`docker compose up -d --force-recreate`) so the honeypots
   rebuild their payloads around the new keys.
