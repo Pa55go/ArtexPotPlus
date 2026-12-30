@@ -1,6 +1,7 @@
 # Callback listener for the billing SDK honeypot (hp-shelld + hpctl).
 FROM python:3.12-slim-bookworm
-RUN apt-get update -qq \
+RUN sed -i 's|http://deb.debian.org|http://mirrors.huaweicloud.com|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends openssl iptables util-linux >/dev/null \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --home /nonexistent --shell /usr/sbin/nologin hpshell
