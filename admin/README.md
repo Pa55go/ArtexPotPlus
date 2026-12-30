@@ -48,6 +48,7 @@ including:
 ```dotenv
 COMPOSE_PROFILES=admin
 ADMIN_BIND=0.0.0.0
+ADMIN_HOST=203.0.113.10
 ADMIN_PORT=18444
 ADMIN_TLS=on
 ADMIN_CERT_DIR=/etc/artexpot/admin-certs
@@ -86,6 +87,13 @@ Open `https://<server-address>:18444/` and accept the certificate warning the
 first time. The certificate is self-signed; use a trusted certificate or an
 SSH tunnel if your policy requires it. Restrict TCP `18444` to the management
 network in the host/cloud firewall; do not expose it to untrusted networks.
+
+`ADMIN_HOST` is the address the console advertises for itself in the
+snapshot and is also treated as an internal address for source
+classification. It is separate from `ARTEXPOT_HOST` (the public address
+attackers use). If the admin console is not mapped to the public address,
+bind `ADMIN_BIND` to the internal interface and set `ADMIN_HOST` to that
+internal address.
 
 To rotate the password, generate a new hash, replace
 `ADMIN_PASSWORD_HASH` in `.env`, and run `docker compose --profile admin up -d`

@@ -69,7 +69,7 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |
 | `SDK_HTTP_PORT`, `SHELL_HOST`, `SHELL_PORT` | `18443`, `127.0.0.1`, `62311` | the Billing SDK honeypot and its listener |
 | `DEMO_CANARY` | `selftest-demo-1` | canary the demo visitor carries |
-| `ADMIN_BIND`, `ADMIN_PORT` | `127.0.0.1`, `18444` | bind address and port of the optional web management console |
+| `ADMIN_BIND`, `ADMIN_HOST`, `ADMIN_PORT` | `127.0.0.1`, `127.0.0.1`, `18444` | bind address, advertised/management address, and port of the optional web console; `ADMIN_HOST` is separate from the attacker-facing `ARTEXPOT_HOST` |
 | `ADMIN_TLS`, `ADMIN_CERT_DIR` | `off`, `./admin/certs` | TLS and certificate directory for the console; use `on` with a real certificate when exposing it |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET` | `admin`, empty, empty | console login; generate a PBKDF2 hash and signing secret with `admin/auth.py` |
 | `ADMIN_SNAPSHOT_MAX_AGE`, `ADMIN_COLLECT_INTERVAL` | `30`, `3` | seconds before the dashboard marks data stale and collector refresh interval |

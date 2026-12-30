@@ -22,6 +22,8 @@ chmod 600 /etc/artexpot/certs/privkey.pem
 
 Set `ARTEXPOT_HOST`, `C2_HOST`, and `SHELL_HOST` to the public IPv4 address. `SDK_CERT_DIR` must be an absolute
 path on the host. The script refuses to start if the SDK is not configured for TLS or if any public bind is local.
+`ADMIN_HOST` is the address the web console advertises for itself and is treated as an internal source; it may
+differ from `ARTEXPOT_HOST` when the admin port is not exposed publicly.
 
 The web console is enabled by `COMPOSE_PROFILES=admin` in `.env`. Generate its password hash and session secret,
 and create a certificate directory before starting:
