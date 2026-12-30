@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#070b11">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="ArtexPot 蜜罐运维控制台：蜜罐健康、攻击来源、C2 会话、Shell 回调与取证证据的只读实时视图。">
+  <title>ArtexPot · 运维控制台</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div id="boot" class="boot" data-testid="boot-screen" role="status" aria-live="polite">
+    <div class="boot-inner">
+      <div class="boot-mark">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M16 2.7 27.1 9.05v13.9L16 29.3 4.9 22.95V9.05L16 2.7Z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M10.7 21.4 16 10.6l5.3 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M13.2 17.5h5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="16" cy="24.6" r="1.25" fill="currentColor"/>
+        </svg>
+      </div>
+      <p class="boot-name">ArtexPot <span>OPS CONSOLE</span></p>
+      <div class="boot-bar" aria-hidden="true"><span></span></div>
+      <p class="boot-text">正在校验会话…</p>
+    </div>
+  </div>
+
+  <noscript>
+    <div class="noscript">ArtexPot 运维控制台需要启用 JavaScript 才能加载实时监控数据。</div>
+  </noscript>
+
+  <!-- ───────────────────────────── Login ───────────────────────────── -->
+  <div id="login-view" class="login" data-testid="login-view" hidden>
+    <section class="login-hero" aria-label="关于 ArtexPot 运维控制台">
+      <div class="login-hero-head">
+        <div class="brand brand--hero">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <path d="M16 2.7 27.1 9.05v13.9L16 29.3 4.9 22.95V9.05L16 2.7Z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M10.7 21.4 16 10.6l5.3 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M13.2 17.5h5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="16" cy="24.6" r="1.25" fill="currentColor"/>
+          </svg>
+          <span class="brand-text">ArtexPot<span class="brand-suffix">OPS CONSOLE</span></span>
+        </div>
+        <span class="hero-tag"><span class="hero-tag-dot" aria-hidden="true"></span>SECURITY OPERATIONS</span>
+      </div>
+
+      <div class="login-hero-main">
+        <p class="eyebrow eyebrow--mint">HONEYPOT OPERATIONS CONSOLE</p>
+        <h1>让每一次探测，<br><span class="grad-text">都留下可读的证据。</span></h1>
+        <p class="login-lead">ArtexPot 运维控制台汇聚蜜罐请求、C2 会话、Shell 回调与取证证据，让攻击的每一步都清晰可见、可追溯。</p>
+
+        <div class="login-showcase">
+          <div class="login-radar" aria-hidden="true">
+            <svg class="radar-svg" viewBox="0 0 360 360" role="presentation">
+              <defs>
+                <radialGradient id="radar-bg" cx="180" cy="180" r="176" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#133230" stop-opacity=".92"/>
+                  <stop offset=".62" stop-color="#0b1a22" stop-opacity=".62"/>
+                  <stop offset="1" stop-color="#070b11" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="radar-sweep" x1="180" y1="180" x2="180" y2="14" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#5eead4" stop-opacity=".5"/>
+                  <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <circle cx="180" cy="180" r="172" fill="url(#radar-bg)"/>
+              <circle cx="180" cy="180" r="170" fill="none" stroke="rgba(148,163,184,.16)"/>
+              <circle cx="180" cy="180" r="170" fill="none" stroke="rgba(94,234,212,.26)" stroke-width="1.2" stroke-dasharray="2 9"/>
+              <circle cx="180" cy="180" r="128" fill="none" stroke="rgba(148,163,184,.13)"/>
+              <circle cx="180" cy="180" r="86" fill="none" stroke="rgba(148,163,184,.11)"/>
+              <circle cx="180" cy="180" r="44" fill="none" stroke="rgba(148,163,184,.1)"/>
+              <path d="M180 10v340M10 180h340" stroke="rgba(148,163,184,.09)"/>
+              <path d="M74 74l212 212M286 74 74 286" stroke="rgba(148,163,184,.045)"/>
+              <g class="radar-sweep">
+                <path d="M180 180 180 14A166 166 0 0 1 296.5 50.8Z" fill="url(#radar-sweep)"/>
+                <path d="M180 180 180 14" stroke="#5eead4" stroke-opacity=".7" stroke-width="1.5" stroke-linecap="round"/>
+              </g>
+              <g class="radar-blip radar-blip--a"><circle cx="252" cy="120" r="12" fill="#5eead4" fill-opacity=".12"/><circle cx="252" cy="120" r="3.4" fill="#8ff7e6"/></g>
+              <g class="radar-blip radar-blip--b"><circle cx="116" cy="224" r="13" fill="#fbbf24" fill-opacity=".12"/><circle cx="116" cy="224" r="3.2" fill="#fcd34d"/></g>
+              <g class="radar-blip radar-blip--c"><circle cx="216" cy="264" r="10" fill="#5eead4" fill-opacity=".1"/><circle cx="216" cy="264" r="2.8" fill="#8ff7e6"/></g>
+              <g class="radar-blip radar-blip--d"><circle cx="136" cy="124" r="9" fill="#fb7185" fill-opacity=".12"/><circle cx="136" cy="124" r="2.6" fill="#fda4af"/></g>
+              <circle cx="180" cy="180" r="5" fill="#0a151d" stroke="#5eead4" stroke-width="1.6"/>
+              <circle cx="180" cy="180" r="1.8" fill="#b6fff2"/>
+            </svg>
+            <div class="hero-float hero-float--top">
+              <span class="hero-float-dot hero-float-dot--mint"></span>
+              <div><span class="hero-float-k">C2 HANDSHAKE</span><span class="hero-float-v">会话已建立</span></div>
+            </div>
+            <div class="hero-float hero-float--mid">
+              <span class="hero-float-dot hero-float-dot--amber"></span>
+              <div><span class="hero-float-k">BEACON</span><span class="hero-float-v">载荷信标已捕获</span></div>
+            </div>
+            <div class="hero-float hero-float--low">
+              <span class="hero-float-dot hero-float-dot--mint"></span>
+              <div><span class="hero-float-k">EVIDENCE</span><span class="hero-float-v">取证校验通过</span></div>
+            </div>
+          </div>
+
+          <ul class="login-points">
+            <li>
+              <span class="point-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg></span>
+              <div><strong>实时态势</strong><span>服务健康、攻击来源与高信号事件每 5 秒刷新。</span></div>
+            </li>
+            <li>
+              <span class="point-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M12.5 15H17"/></svg></span>
+              <div><strong>会话级取证</strong><span>握手、进程链、信标与任务输出完整留痕。</span></div>
+            </li>
+            <li>
+              <span class="point-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.5 7.5 9.5 4.5-2 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <div><strong>只读更安全</strong><span>不提供启停、任务下发或 Shell 操作，密钥不进入浏览器。</span></div>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="login-hero-foot">
+        <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.5 7.5 9.5 4.5-2 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg> 仅限授权运维人员</span>
+        <span class="dot-sep" aria-hidden="true"></span>
+        <span>只读控制台 · 会话由 HttpOnly Cookie 保护</span>
+      </div>
+    </section>
+
+    <section class="login-panel" aria-labelledby="login-title">
+      <div class="login-panel-inner">
+        <form id="login-form" class="login-card" data-testid="login-form" novalidate>
+          <div class="login-card-head">
+            <p class="eyebrow">SECURE ACCESS</p>
+            <h2 id="login-title">登录控制台</h2>
+            <p>使用授权运维账号继续，查看实时监控与会话证据。</p>
+          </div>
+
+          <div class="login-notice" id="login-notice" data-testid="login-notice" role="status" hidden></div>
+
+          <div class="field">
+            <label for="login-username">用户名</label>
+            <div class="input-wrap">
+              <span class="input-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>
+              <input id="login-username" name="username" data-testid="login-username" type="text" inputmode="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="请输入运维账号" aria-describedby="login-error" required>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="login-password">密码</label>
+            <div class="input-wrap">
+              <span class="input-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span>
+              <input id="login-password" name="password" data-testid="login-password" type="password" autocomplete="current-password" maxlength="1024" placeholder="请输入密码" aria-describedby="login-error" required>
+              <button type="button" class="pw-toggle" id="login-password-toggle" data-testid="login-password-toggle" aria-label="显示密码" aria-pressed="false" title="显示密码">
+                <svg class="ico ico-eye" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                <svg class="ico ico-eye-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 3l18 18M10.6 6A10.8 10.8 0 0 1 12 6c6 0 9.5 6 9.5 6a16.6 16.6 0 0 1-3.3 3.9M6.5 6.8A16.2 16.2 0 0 0 2.5 12S6 18 12 18a10 10 0 0 0 4.2-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="login-error" id="login-error" data-testid="login-error" role="alert" hidden></div>
+
+          <button type="submit" class="btn btn-primary login-submit" id="login-submit" data-testid="login-submit">
+            <span class="btn-label" id="login-submit-label">登录控制台</span>
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <svg class="ico ico-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+          </button>
+
+          <div class="login-security" data-testid="login-security-note">
+            <span class="login-security-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.5 7.5 9.5 4.5-2 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+            <div><strong>仅限授权运维人员</strong><span>登录失败会被限流并记录；请勿在公共设备上保存凭据。</span></div>
+          </div>
+        </form>
+        <p class="login-panel-foot">ArtexPot Operations Console <span class="dot-sep" aria-hidden="true"></span> 只读访问 <span class="dot-sep" aria-hidden="true"></span> 无外部资源</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- ───────────────────────────── Console ───────────────────────────── -->
+  <div id="console-view" class="console" data-testid="console-shell" hidden>
+    <aside class="sidebar" data-testid="sidebar" aria-label="主导航与账号">
+      <a class="brand brand--side" href="#/overview" aria-label="ArtexPot 控制台 · 概览">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M16 2.7 27.1 9.05v13.9L16 29.3 4.9 22.95V9.05L16 2.7Z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M10.7 21.4 16 10.6l5.3 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M13.2 17.5h5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="16" cy="24.6" r="1.25" fill="currentColor"/>
+        </svg>
+        <span class="brand-text">ArtexPot<span class="brand-suffix">OPS CONSOLE</span></span>
+      </a>
+
+      <p class="nav-label">监控台</p>
+      <nav class="nav" aria-label="控制台视图">
+        <a class="nav-item" href="#/overview" data-nav="overview" data-testid="nav-overview">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+          <span class="nav-text">概览</span>
+          <span class="nav-spark" aria-hidden="true"></span>
+        </a>
+        <a class="nav-item" href="#/services" data-nav="services" data-testid="nav-services">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h4M11 16.5h4"/></svg>
+          <span class="nav-text">运行状态</span>
+        </a>
+        <a class="nav-item" href="#/attackers" data-nav="attackers" data-testid="nav-attackers">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+          <span class="nav-text">攻击来源</span>
+        </a>
+        <a class="nav-item" href="#/sessions" data-nav="sessions" data-testid="nav-sessions">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M12.5 15H17"/></svg>
+          <span class="nav-text">会话与结果</span>
+        </a>
+        <a class="nav-item" href="#/events" data-nav="events" data-testid="nav-events">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+          <span class="nav-text">事件与访问</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="sidebar-foot">
+        <div class="side-card" aria-label="采集器状态">
+          <div class="side-card-head">
+            <span class="side-card-title">采集器</span>
+            <span class="side-state" id="side-collector-state" data-state="idle"><span class="side-state-dot" aria-hidden="true"></span><span id="side-collector-state-text">等待数据</span></span>
+          </div>
+          <p class="side-card-line" id="side-collector-line">尚无采集快照</p>
+          <p class="side-card-line side-card-line--dim" id="side-collector-sub">—</p>
+        </div>
+        <div class="operator">
+          <span class="operator-avatar" id="operator-avatar" aria-hidden="true">·</span>
+          <span class="operator-meta"><strong id="operator-name">—</strong><span>授权运维 · 只读</span></span>
+          <span class="operator-online" title="已认证" aria-label="已认证"></span>
+        </div>
+        <p class="side-version" id="side-version">ArtexPot Console</p>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <a class="skip-link" href="#/" data-action="skip-main">跳到主要内容</a>
+
+      <div class="mobile-brand" aria-hidden="true">
+        <svg class="brand-mark" viewBox="0 0 32 32" focusable="false">
+          <path d="M16 2.7 27.1 9.05v13.9L16 29.3 4.9 22.95V9.05L16 2.7Z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M10.7 21.4 16 10.6l5.3 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M13.2 17.5h5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="16" cy="24.6" r="1.25" fill="currentColor"/>
+        </svg>
+        <span>ArtexPot</span><em>OPS CONSOLE</em>
+      </div>
+
+      <header class="topbar" data-testid="topbar">
+        <div class="topbar-heading">
+          <p class="eyebrow" id="page-eyebrow">监控台 / 概览</p>
+          <h1 id="page-title" data-testid="page-title">概览</h1>
+          <p class="page-sub" id="page-sub">蜜罐、回调与会话的实时态势</p>
+        </div>
+        <div class="topbar-actions">
+          <div class="live-pill" id="live-indicator" data-testid="live-indicator" data-state="connecting" role="status" aria-live="polite">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span class="live-text">实时监控</span>
+            <span class="live-state" id="live-state">正在连接</span>
+          </div>
+          <div class="topbar-meta">
+            <span>更新于 <time id="last-updated" data-testid="last-updated">—</time></span>
+            <span class="meta-sep" aria-hidden="true"></span>
+            <span id="refresh-countdown" data-testid="refresh-countdown">—</span>
+          </div>
+          <div class="topbar-buttons">
+            <button type="button" class="icon-btn" id="refresh-now" data-testid="refresh-now" aria-label="立即刷新" title="立即刷新">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 0 0-14.6-4M4 5v4h4M4 13a8 8 0 0 0 14.6 4M20 19v-4h-4"/></svg>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="refresh-pause" data-testid="refresh-pause" aria-label="暂停自动刷新" aria-pressed="false" title="暂停自动刷新">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+              <span class="btn-label">暂停</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="logout" data-testid="logout" aria-label="退出登录" title="退出登录">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M15 8l4 4-4 4M19 12H9"/></svg>
+              <span class="btn-label">退出</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="banners" id="banners" data-testid="banners" aria-live="polite"></div>
+
+      <main class="view" id="view-root" tabindex="-1" aria-label="控制台内容"></main>
+
+      <footer class="app-footer" data-testid="app-footer">
+        <span class="footer-brand">ArtexPot Operations Console <span class="mono" id="footer-version"></span></span>
+        <span class="footer-sep" aria-hidden="true"></span>
+        <span>只读运维视图 · 数据由采集器定期生成</span>
+        <span class="footer-grow"></span>
+        <span class="footer-restricted">仅限授权运维人员</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="drawer-root" class="drawer-root" hidden></div>
+  <div id="toast" class="toast" data-testid="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
