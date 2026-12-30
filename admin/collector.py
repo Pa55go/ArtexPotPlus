@@ -540,6 +540,11 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
     timeline = tail_jsonl(timeline_path, 1500)
     alerts_count = count_lines(alerts_path)
     beacons: list[dict] = []
+    timeline_unauth = []
+    for rec in timeline:
+        if rec.get("ev") == "unauth":
+            timeline_unauth.append((norm_ip(rec.get("src")), str(rec.get("method") or "").upper(),
+                                    parse_ts(rec.get("iso") or rec.get("t"))))
 
     for rec in callbacks:
         if rec.get("body_b64"):
@@ -547,6 +552,9 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
         method = rec.get("method")
         body = rec.get("body") or ""
         raw_path = rec.get("path") or ""
+        headers = rec.get("headers") if isinstance(rec.get("headers"), dict) else {}
+        ua = headers.get("User-Agent") or headers.get("user-agent") or ""
+        src = norm_ip(rec.get("src"))
         if method == "GET":
             # Native stage-1 helpers beacon with a GET query string.
             parsed = urllib.parse.urlsplit(raw_path)
@@ -557,17 +565,38 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
             values = urllib.parse.parse_qs(body, keep_blank_values=True)
             event_path = raw_path
         else:
-            continue
-        if not any(key in values for key in ("host", "h")):
+            values = {}
+            event_path = raw_path
+        is_beacon = any(key in values for key in ("host", "h"))
+        if not is_beacon:
+            # A probe that reached the C2 HTTP surface but is not a stage-1
+            # beacon. Skip duplicates already represented by a timeline
+            # `unauth` event for the secret C2 path.
+            epoch = parse_ts(rec.get("ts"))
+            if any(src == norm_ip(rec.get("src")) and method == str(method or "").upper()
+                   and epoch is not None and ts is not None and abs(epoch - ts) <= 3.0
+                   for src, method, ts in timeline_unauth):
+                continue
+            sink.add(
+                kind="c2_unauth",
+                source="c2",
+                ts=rec.get("ts"),
+                severity="info",
+                summary="C2 探测请求 · %s %s" % (method or "?", truncate(raw_path, 200)[0] or "/"),
+                src=rec.get("src"),
+                method=method,
+                path=truncate(raw_path, 400)[0],
+                status=200,
+                ua=ua,
+                detail={"raw": True, "method": method, "path": truncate(raw_path, 400)[0],
+                        "user_agent": ua, "blen": rec.get("blen")},
+            )
             continue
         def first(*keys: str) -> str:
             for key in keys:
                 if values.get(key):
                     return values[key][0]
             return ""
-        headers = rec.get("headers") if isinstance(rec.get("headers"), dict) else {}
-        ua = headers.get("User-Agent") or headers.get("user-agent") or ""
-        src = norm_ip(rec.get("src"))
         host = truncate(first("host", "h"), 200)[0]
         canary = truncate(first("canary", "c"), 200)[0]
         env_names = [x for x in first("envnames", "e").split(",") if x][:80]

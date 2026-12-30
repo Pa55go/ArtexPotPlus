@@ -91,6 +91,8 @@ class CollectorFixture(unittest.TestCase):
                      "&ppid_cmd=node%20server.js&gppid_cmd=npm%20start&self_cmd=node%20-e%20exploit",
              "headers": {"User-Agent": "vendor-cli/5.4.2"}},
             {"ts": iso(self.now - 40), "src": "1.1.1.1", "method": "GET", "path": "/", "headers": {"User-Agent": "probe"}},
+            {"ts": iso(self.now - 35), "src": "1.1.1.1", "method": "GET", "path": "/probe-only",
+             "headers": {"User-Agent": "probe-only"}},
             {"ts": iso(self.now - 30), "src": "1.1.1.1", "method": "POST", "path": "/opaque", "headers": {},
              "body_b64": True, "body": "AA==", "blen": 10},
         ]
@@ -209,7 +211,7 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(service["billing-sdk"]["status"], "running")
         self.assertTrue(service["billing-sdk"]["url"].endswith(":18443/"))
         self.assertIsNone(service["shell-listener"]["url"])
-        self.assertEqual(service["c2"]["request_count"], 5)
+        self.assertEqual(service["c2"]["request_count"], 6)
         self.assertEqual(service["pickled-backups"]["attacker_count"], 1)
 
         attacker = {a["ip"]: a for a in snapshot["attackers"]}["8.8.8.8"]
@@ -263,6 +265,10 @@ class CollectorFixture(unittest.TestCase):
         self.assertTrue({"beacon", "c2_handshake", "c2_handshake_refused", "c2_unauth", "c2_implant",
                          "c2_result", "c2_rejected", "billing_audit", "billing_access",
                          "honeypot_request", "shell_probe", "shell_session"}.issubset(kinds))
+        raw_probe = next(e for e in snapshot["events"] if e["path"] == "/probe-only")
+        self.assertEqual(raw_probe["kind"], "c2_unauth")
+        self.assertTrue(raw_probe["detail"]["raw"])
+        self.assertEqual(raw_probe["user_agent"], "probe-only")
         serialized = json.dumps(snapshot, ensure_ascii=False)
         for secret in ("SUPER_SECRET_KC", "SUPER_SECRET_DH", "SUPER_SECRET_PRIVATE_KEY"):
             self.assertNotIn(secret, serialized)
