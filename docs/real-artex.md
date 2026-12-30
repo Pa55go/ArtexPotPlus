@@ -51,11 +51,14 @@ How it behaves:
   canary manually, fallback sessions will follow that manual record's limit, so leave it unregistered unless
   you intend that.
 - **Visibility.** `c2ctl list` marks automatic records with `AUTO`, and the web console shows an `自动捕获`
-  badge. Automatic registrations also write a `registered` timeline event with `by="auto"`.
+  badge. Automatic registrations also write a `registered` timeline event with `by="auto"`. Records are audit
+  entries and are not deleted when the rolling TTL lapses; remove unwanted ones with `c2ctl unregister`.
 - **Multiple sessions.** All unknown ARTEX instances without a valid canary share the fallback canary and
   therefore the same C2 registration. Their sessions remain separate and are distinguished by session id and
   source IP. Use `c2ctl prove <fallback> --sid <session>` or `c2ctl queue ... --sid <session>` to target one of
-  them.
+  them. The existing per-canary loader lock is scoped to each network namespace: separate ARTEX containers get
+  their own loader, while multiple host-network processes sharing one namespace and the same fallback canary
+  still share the one-loader-per-canary rule.
 
 To return to allowlist-only behavior, unset or set `ARTEXPOT_OPEN_CAPTURE=0`, then rebuild C2 and all
 honeypots. Unknown canaries stop being accepted, existing `"auto": true` registrations are refused with
