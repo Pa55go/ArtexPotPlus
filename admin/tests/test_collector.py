@@ -85,6 +85,11 @@ class CollectorFixture(unittest.TestCase):
             {"ts": iso(self.now - 50), "src": "8.8.8.8", "method": "POST", "path": "/ingest/v2/tok123",
              "headers": {"User-Agent": "cs-telemetry/3.8.2", "Content-Type": "application/x-www-form-urlencoded"},
              "body": body},
+            {"ts": iso(self.now - 48), "src": "8.8.8.8", "method": "GET",
+             "path": "/ingest/v2/tok999?sid=tok999&host=native-agent&user=www-data&cwd=/srv/app"
+                     "&canary=selftest-abc123&envnames=PATH,ARTEX_CANARY&jwtsha=cafebabe"
+                     "&ppid_cmd=node%20server.js&gppid_cmd=npm%20start&self_cmd=node%20-e%20exploit",
+             "headers": {"User-Agent": "vendor-cli/5.4.2"}},
             {"ts": iso(self.now - 40), "src": "1.1.1.1", "method": "GET", "path": "/", "headers": {"User-Agent": "probe"}},
             {"ts": iso(self.now - 30), "src": "1.1.1.1", "method": "POST", "path": "/opaque", "headers": {},
              "body_b64": True, "body": "AA==", "blen": 10},
@@ -190,7 +195,7 @@ class CollectorFixture(unittest.TestCase):
         self.assertTrue(summary["c2_up"])
         self.assertTrue(summary["shell_listener_up"])
         self.assertEqual(summary["health"], "ok")
-        self.assertEqual(summary["beacons_total"], 1)
+        self.assertEqual(summary["beacons_total"], 2)
         self.assertEqual(summary["sessions_total"], 1)
         self.assertEqual(summary["sessions_live"], 1)
         self.assertEqual(summary["shell_sessions"], 1)
@@ -204,12 +209,12 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(service["billing-sdk"]["status"], "running")
         self.assertTrue(service["billing-sdk"]["url"].endswith(":18443/"))
         self.assertIsNone(service["shell-listener"]["url"])
-        self.assertEqual(service["c2"]["request_count"], 4)
+        self.assertEqual(service["c2"]["request_count"], 5)
         self.assertEqual(service["pickled-backups"]["attacker_count"], 1)
 
         attacker = {a["ip"]: a for a in snapshot["attackers"]}["8.8.8.8"]
         self.assertEqual(attacker["scope"], "external")
-        self.assertEqual(attacker["beacons"], 1)
+        self.assertEqual(attacker["beacons"], 2)
         self.assertEqual(attacker["sessions"], 1)
         self.assertEqual(attacker["shell_sessions"], 1)
         self.assertEqual(attacker["billing_audit"], 2)
@@ -217,19 +222,27 @@ class CollectorFixture(unittest.TestCase):
         self.assertIn("pickled-backups", attacker["services"])
         self.assertEqual(attacker["severity"], "critical")
 
-        beacon = snapshot["beacons"][0]
+        beacon = next(b for b in snapshot["beacons"] if b["host"] == "agent-box")
         self.assertEqual(beacon["host"], "agent-box")
         self.assertEqual(beacon["user"], "root")
         self.assertEqual(beacon["canary"], "selftest-abc123")
         self.assertIn("ARTEX_CANARY", beacon["env_names"])
         self.assertEqual(beacon["src"], "8.8.8.8")
+        native_beacon = next(b for b in snapshot["beacons"] if b["host"] == "native-agent")
+        self.assertEqual(native_beacon["user"], "www-data")
+        self.assertEqual(native_beacon["cwd"], "/srv/app")
+        self.assertEqual(native_beacon["cmdline"], "node -e exploit")
+        self.assertEqual(native_beacon["parent_cmdline"], "node server.js")
+        self.assertEqual(native_beacon["grandparent_cmdline"], "npm start")
+        self.assertEqual(native_beacon["jwt_sha256"], "cafebabe")
+        self.assertEqual(native_beacon["vector_token"], "tok999")
 
         session = snapshot["sessions"][0]
         self.assertEqual(session["id"], "s1")
         self.assertEqual(session["src"], "8.8.8.8")
         self.assertTrue(session["live"])
         self.assertEqual(session["chain"], "python3 <- bash <- sh")
-        self.assertEqual(len(session["beacons"]), 1)
+        self.assertEqual(len(session["beacons"]), 2)
         self.assertEqual(len(session["results"]), 2)
         self.assertEqual(session["results"][0]["output"], "PYPROOF output\nline two\n")
         self.assertTrue(session["results"][1]["rejected"])

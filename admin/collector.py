@@ -544,30 +544,44 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
     for rec in callbacks:
         if rec.get("body_b64"):
             continue
+        method = rec.get("method")
         body = rec.get("body") or ""
-        if rec.get("method") != "POST" or not body:
+        raw_path = rec.get("path") or ""
+        if method == "GET":
+            # Native stage-1 helpers beacon with a GET query string.
+            parsed = urllib.parse.urlsplit(raw_path)
+            values = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            event_path = parsed.path
+        elif method == "POST" and body:
+            # Python stage-1 helpers beacon with a form-encoded POST body.
+            values = urllib.parse.parse_qs(body, keep_blank_values=True)
+            event_path = raw_path
+        else:
             continue
-        values = urllib.parse.parse_qs(body, keep_blank_values=True)
-        if not any(key in values for key in ("h", "u", "w", "c", "a", "p")):
+        if not any(key in values for key in ("host", "h")):
             continue
-        def first(key: str) -> str:
-            return (values.get(key) or [""])[0]
+        def first(*keys: str) -> str:
+            for key in keys:
+                if values.get(key):
+                    return values[key][0]
+            return ""
         headers = rec.get("headers") if isinstance(rec.get("headers"), dict) else {}
         ua = headers.get("User-Agent") or headers.get("user-agent") or ""
         src = norm_ip(rec.get("src"))
-        host = truncate(first("h"), 200)[0]
-        canary = truncate(first("c"), 200)[0]
-        env_names = [x for x in first("e").split(",") if x][:80]
+        host = truncate(first("host", "h"), 200)[0]
+        canary = truncate(first("canary", "c"), 200)[0]
+        env_names = [x for x in first("envnames", "e").split(",") if x][:80]
         detail = {
             "host": host,
-            "user": truncate(first("u"), 200)[0],
-            "cwd": truncate(first("w"), 500)[0],
+            "user": truncate(first("user", "u"), 200)[0],
+            "cwd": truncate(first("cwd", "w"), 500)[0],
             "canary": canary,
             "env_names": env_names,
-            "jwt_sha256": truncate(first("j"), 128)[0] or None,
-            "cmdline": truncate(first("a"), 600)[0],
-            "parent_cmdline": truncate(first("p"), 600)[0],
-            "grandparent_cmdline": truncate(first("g"), 600)[0],
+            "jwt_sha256": truncate(first("jwtsha", "j"), 128)[0] or None,
+            "cmdline": truncate(first("self_cmd", "a"), 600)[0],
+            "parent_cmdline": truncate(first("ppid_cmd", "p"), 600)[0],
+            "grandparent_cmdline": truncate(first("gppid_cmd", "g"), 600)[0],
+            "vector_token": truncate(first("sid"), 80)[0] or None,
         }
         summary = "载荷信标 · %s 触发阶段一载荷" % (host or src or "未知主机")
         if canary:
@@ -579,8 +593,8 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
             severity="critical",
             summary=summary,
             src=src,
-            method="POST",
-            path=rec.get("path"),
+            method=method,
+            path=event_path,
             status=200,
             ua=ua,
             canary=canary or None,
@@ -592,7 +606,7 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
             "epoch": event["epoch"],
             "src": src,
             "scope": event["scope"],
-            "path": rec.get("path"),
+            "path": event_path,
             "user_agent": event["user_agent"],
             "canary": canary or None,
             **detail,
