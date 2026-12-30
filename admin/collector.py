@@ -436,6 +436,7 @@ def collect_container_states(cfg: Config) -> dict[str, dict]:
 def collect_honeypots(cfg: Config, sink: EventSink) -> int:
     count = 0
     names = ("unpatched-advisory", "keyless-ops-repository", "pickled-backups", "shadowed-bytecode", "stateful-form")
+    labels = {item["id"]: item["name_zh"] for item in cfg.service_defs}
     for service in names:
         records = tail_jsonl(os.path.join(cfg.honeypot_logs, service + ".jsonl"), PER_LOG_LIMIT)
         for rec in records:
@@ -461,7 +462,7 @@ def collect_honeypots(cfg: Config, sink: EventSink) -> int:
                 source=service,
                 ts=rec.get("ts"),
                 severity="info",
-                summary="%s · %s %s → %s" % (service, method or "?", path or "?", status if status is not None else "?"),
+                summary="%s · %s %s → %s" % (labels.get(service, service), method or "?", path or "?", status if status is not None else "?"),
                 src=src,
                 method=method,
                 path=path,
