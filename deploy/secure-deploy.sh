@@ -10,7 +10,7 @@ usage() {
 Usage: deploy/secure-deploy.sh <command>
 
 Commands:
-  up       validate the public deployment and start all services
+  up       validate the public deployment and start all services (including admin)
   config   render and validate the effective Compose configuration
   status   show service status
   logs     follow service logs (optional SERVICE argument)
@@ -77,6 +77,22 @@ validate_public_deployment() {
         die "use an env file inside the deployment checkout so Compose path resolution is predictable"
 }
 
+validate_admin_deployment() {
+    case ",${COMPOSE_PROFILES:-}," in
+        *,admin,*) ;;
+        *) die "COMPOSE_PROFILES must include admin for the secure deployment" ;;
+    esac
+    validate_bind "${ADMIN_BIND:-}" ADMIN_BIND
+    [[ ${ADMIN_TLS:-off} =~ ^(on|1|true|yes)$ ]] || die "ADMIN_TLS must be on for the admin console"
+    [[ -n ${ADMIN_USERNAME:-} ]] || die "ADMIN_USERNAME must be set"
+    [[ -n ${ADMIN_PASSWORD_HASH:-} ]] || die "ADMIN_PASSWORD_HASH must be set (generate with admin/auth.py hash)"
+    local admin_secret="${ADMIN_SESSION_SECRET:-}"
+    [[ ${#admin_secret} -ge 32 ]] || die "ADMIN_SESSION_SECRET must be at least 32 characters (generate with admin/auth.py gen-secret)"
+    [[ -n ${ADMIN_CERT_DIR:-} ]] || die "ADMIN_CERT_DIR must point to the certificate directory"
+    [[ -f "$ADMIN_CERT_DIR/fullchain.pem" ]] || die "missing $ADMIN_CERT_DIR/fullchain.pem"
+    [[ -f "$ADMIN_CERT_DIR/privkey.pem" ]] || die "missing $ADMIN_CERT_DIR/privkey.pem"
+}
+
 validate_host() {
     require_command docker
     docker info >/dev/null 2>&1 || die "Docker daemon is unavailable"
@@ -98,14 +114,17 @@ load_env
 case "$command" in
     up)
         validate_public_deployment
+        validate_admin_deployment
         compose config --quiet
-        printf 'Starting the public honeypots and callback endpoints.\n'
+        printf 'Starting the public honeypots, callback endpoints and admin console.\n'
         compose up -d --build --remove-orphans
         compose ps
-        printf '\nManagement remains on SSH: docker compose --project-name %s exec c2 c2ctl ...\n' "$PROJECT_NAME"
+        printf '\nAdmin console: https://%s:%s/\n' "${ARTEXPOT_HOST}" "${ADMIN_PORT:-18444}"
+        printf 'CLI management: docker compose --project-name %s exec c2 c2ctl ...\n' "$PROJECT_NAME"
         ;;
     config)
         validate_public_deployment
+        validate_admin_deployment
         compose config
         ;;
     status)
