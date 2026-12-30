@@ -99,7 +99,13 @@ volumes:
   loader:
 
 networks:
-  c2-net: {internal: true}
+  c2-net:
+    # Docker 29 does not publish ports for containers attached only to internal networks.
+    # Keep the C2 without outbound internet egress, but allow its published callback port:
+    # a bridge network with IP masquerading disabled publishes ports and blocks egress.
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
   # These networks stay separate from one another, but need egress to the public C2_HOST.
   pickled-net: {internal: false}
   stateful-net: {internal: false}

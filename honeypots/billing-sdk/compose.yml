@@ -28,7 +28,7 @@ services:
     networks: [billing-net]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
     pids_limit: 128
 
   # callback listener: silent to everything except a keyed hello, then a shell session
@@ -48,7 +48,7 @@ services:
     networks: [shell-net]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
     pids_limit: 128
 
 volumes:
@@ -59,5 +59,13 @@ volumes:
   shell-link:
 
 networks:
-  billing-net: {internal: true}
-  shell-net: {internal: true}
+  # Docker 29 does not publish ports for containers attached only to internal networks.
+  # Bridge networks with masquerading disabled publish ports while preventing internet egress.
+  billing-net:
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  shell-net:
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
