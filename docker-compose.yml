@@ -97,8 +97,10 @@ services:
     network_mode: none                       # no network access at all
     environment:
       ARTEXPOT_HOST: ${ARTEXPOT_HOST:-127.0.0.1}
+      ARTEXPOT_ADMIN_HOST: ${ADMIN_HOST:-}
       ARTEXPOT_ADMIN_PORT: ${ADMIN_PORT:-18444}
       ARTEXPOT_PROJECT: artexpot
+      SDK_TLS: ${SDK_TLS:-off}
       ADMIN_COLLECT_INTERVAL: ${ADMIN_COLLECT_INTERVAL:-3}
       TMPDIR: /tmp
     volumes:

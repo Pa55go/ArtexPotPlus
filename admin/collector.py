@@ -224,7 +224,7 @@ def norm_ip(value) -> str | None:
     return text
 
 
-def classify_ip(src: str | None, host: str) -> str:
+def classify_ip(src: str | None, host: str, internal_hosts: tuple[str, ...] = ()) -> str:
     if not src:
         return "unknown"
     try:
@@ -235,7 +235,7 @@ def classify_ip(src: str | None, host: str) -> str:
         return "loopback"
     if ip.is_private or ip.is_link_local:
         return "internal"
-    if src == host:
+    if src == host or src in internal_hosts:
         return "internal"
     return "external"
 
@@ -302,7 +302,10 @@ class Config:
     def __init__(self, env: dict | None = None):
         env = os.environ if env is None else env
         self.host = env.get("ARTEXPOT_HOST", "127.0.0.1")
+        self.admin_host = env.get("ARTEXPOT_ADMIN_HOST") or self.host
         self.admin_port = int(env.get("ARTEXPOT_ADMIN_PORT", "18444"))
+        self.sdk_tls = (env.get("SDK_TLS") or "off").strip().lower() in ("on", "1", "true", "yes")
+        self.internal_hosts = tuple(x for x in {self.host, self.admin_host} if x)
         self.project = env.get("ARTEXPOT_PROJECT", "artexpot")
         self.interval = max(2.0, float(env.get("ADMIN_COLLECT_INTERVAL", "3")))
         self.out_dir = env.get("ADMIN_OUT_DIR", "/out")
@@ -315,18 +318,21 @@ class Config:
         self.service_defs = []
         for definition in SERVICE_DEFS:
             item = {k: v for k, v in definition.items() if k not in ("port_key", "default_port")}
+            if item["id"] == "billing-sdk" and self.sdk_tls:
+                item["protocol"] = "https"
             item["port"] = self.ports[definition["port_key"]]
             item["url"] = (
                 "%s://%s:%d%s" % (item["protocol"], self.host, item["port"], item.get("path") or "/")
-                if item["protocol"] == "http"
+                if item["protocol"] in ("http", "https")
                 else None
             )
             self.service_defs.append(item)
 
 
 class EventSink:
-    def __init__(self, host: str):
+    def __init__(self, host: str, internal_hosts: tuple[str, ...] = ()):
         self.host = host
+        self.internal_hosts = internal_hosts
         self.events: list[dict] = []
         self._ids: dict[str, int] = {}
 
@@ -353,7 +359,7 @@ class EventSink:
         if epoch is None:
             epoch = now_epoch()
         src = norm_ip(src)
-        scope = classify_ip(src, self.host)
+        scope = classify_ip(src, self.host, self.internal_hosts)
         key_parts = [kind, source, str(round(epoch, 3)), src or "", str(method or ""), str(path or ""),
                      str(canary or ""), str(session_id or ""), str(status or "")]
         base = hashlib.sha1("|".join(key_parts).encode("utf-8", "replace")).hexdigest()[:16]
@@ -985,7 +991,7 @@ def collect(cfg: Config, started_at: str | None = None) -> dict:
     started_at = started_at or iso_from_epoch(now_epoch())
     generated_epoch = now_epoch()
     generated_at = iso_from_epoch(generated_epoch)
-    sink = EventSink(cfg.host)
+    sink = EventSink(cfg.host, cfg.internal_hosts)
 
     honeypot_count = collect_honeypots(cfg, sink)
     audit_count, access_count = collect_billing(cfg, sink)
@@ -1062,8 +1068,9 @@ def collect(cfg: Config, started_at: str | None = None) -> dict:
         "generated_epoch": round(generated_epoch, 3),
         "server": {
             "host": cfg.host,
+            "admin_host": cfg.admin_host,
             "admin_port": cfg.admin_port,
-            "admin_url": "https://%s:%d/" % (cfg.host, cfg.admin_port),
+            "admin_url": "https://%s:%d/" % (cfg.admin_host, cfg.admin_port),
             "project": cfg.project,
             "console_version": CONSOLE_VERSION,
         },

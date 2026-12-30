@@ -294,6 +294,22 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(loaded["summary"]["services_up"], 8)
         self.assertEqual(list(pathlib.Path(cfg.out_dir).glob(".snapshot.*")), [])
 
+    def test_admin_host_and_sdk_tls_are_independent_of_attacker_host(self):
+        env = dict(self.env)
+        env.update({
+            "ARTEXPOT_HOST": "112.82.26.43",
+            "ARTEXPOT_ADMIN_HOST": "175.18.50.203",
+            "SDK_TLS": "on",
+        })
+        snapshot = collector.collect(collector.Config(env))
+        self.assertEqual(snapshot["server"]["host"], "112.82.26.43")
+        self.assertEqual(snapshot["server"]["admin_host"], "175.18.50.203")
+        self.assertEqual(snapshot["server"]["admin_url"], "https://175.18.50.203:18444/")
+        services = {item["id"]: item for item in snapshot["services"]}
+        self.assertEqual(services["billing-sdk"]["protocol"], "https")
+        self.assertEqual(services["billing-sdk"]["url"], "https://112.82.26.43:18443/")
+        self.assertEqual(collector.classify_ip("175.18.50.203", "112.82.26.43", ("175.18.50.203",)), "internal")
+
 
 if __name__ == "__main__":
     unittest.main()
