@@ -147,6 +147,8 @@ HS_REFUSED_LABELS = {
     "gate": "Canary 格式不符",
     "unregistered": "未注册 Canary",
     "registration-expired": "注册已过期",
+    "open-capture-disabled": "开放捕获已关闭",
+    "unreadable-registration": "注册记录不可读",
     "second-handshake": "重复握手",
     "no-implant": "未找到植入体",
 }
@@ -805,6 +807,7 @@ def collect_canaries(cfg: Config, beacons: list[dict]) -> list[dict]:
             "max": maximum,
             "status": status,
             "active": status == "active",
+            "auto": bool(rec.get("auto")),
             "session_ids": list(rec.get("sids") or []),
             "session_count": len(rec.get("sids") or []),
             "beacon_count": beacon_counts.get(canary, 0),

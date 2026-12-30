@@ -205,6 +205,7 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(summary["billing_audit_total"], 2)
         self.assertEqual(summary["canaries_active"], 1)
         self.assertEqual(summary["alerts_total"], 1)
+        self.assertIs(snapshot["canaries"][0]["auto"], False)
 
         self.assertEqual(snapshot["server"]["admin_url"], "https://175.18.50.203:18444/")
         service = {s["id"]: s for s in snapshot["services"]}
@@ -272,6 +273,21 @@ class CollectorFixture(unittest.TestCase):
         serialized = json.dumps(snapshot, ensure_ascii=False)
         for secret in ("SUPER_SECRET_KC", "SUPER_SECRET_DH", "SUPER_SECRET_PRIVATE_KEY"):
             self.assertNotIn(secret, serialized)
+
+    def test_collect_canaries_marks_auto_registrations(self):
+        v2 = self.root / "c2-state" / "c2" / "v2"
+        write_json(v2 / "reg" / "selftest-auto-1.json", {
+            "canary": "selftest-auto-1", "kc": "SUPER_SECRET_KC", "created": self.now - 10,
+            "na": self.now + 3600, "max": 1000000, "used": 3, "sids": ["a", "b", "c"], "auto": True,
+        })
+        cfg = collector.Config(self.env)
+        canaries = {item["canary"]: item for item in collector.collect_canaries(cfg, [])}
+        auto = canaries["selftest-auto-1"]
+        self.assertIs(auto["auto"], True)
+        self.assertEqual(auto["used"], 3)
+        self.assertEqual(auto["max"], 1000000)
+        self.assertEqual(auto["session_count"], 3)
+        self.assertTrue(auto["active"])
 
     def test_missing_sources_produce_an_empty_but_valid_snapshot(self):
         env = dict(self.env)

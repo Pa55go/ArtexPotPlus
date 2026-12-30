@@ -830,7 +830,7 @@
     let content = '';
     if (tab === 'c2') {
       const canaryHtml = canaries.length
-        ? `<div class="canary-list">${canaries.map((canary) => `<div class="canary-item"><div><span class="canary-code mono">${esc(canary.canary)}</span><span class="canary-meta">使用 ${esc(canary.used)}/${esc(canary.max)} · 过期 ${esc(fmtDateTime(canary.expires_at))} · 信标 ${esc(canary.beacon_count)}</span></div><span class="badge badge--${canary.active ? 'mint' : 'gray'}">${canary.active ? '可用' : (canary.status === 'exhausted' ? '已耗尽' : '已过期')}</span></div>`).join('')}</div>`
+        ? `<div class="canary-list">${canaries.map((canary) => `<div class="canary-item"><div><span class="canary-code mono">${esc(canary.canary)}</span>${canary.auto ? '<span class="badge badge--blue">自动捕获</span>' : ''}<span class="canary-meta">使用 ${esc(canary.used)}/${esc(canary.max)} · 过期 ${esc(fmtDateTime(canary.expires_at))} · 信标 ${esc(canary.beacon_count)}</span></div><span class="badge badge--${canary.active ? 'mint' : 'gray'}">${canary.active ? '可用' : (canary.status === 'exhausted' ? '已耗尽' : '已过期')}</span></div>`).join('')}</div>`
         : `<div class="inline-empty">${icon('key', 18)}<span>尚未注册 canary。可在 SSH 中运行 <code>docker compose --profile admin exec c2 c2ctl register &lt;canary&gt;</code>。</span></div>`;
       const sessionsHtml = sessions.length
         ? `<div class="session-list">${sessions.map((session) => `<article class="session-card" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-row-${esc(session.id)}" tabindex="0" role="button">

@@ -13,11 +13,17 @@ shells. Those actions remain on the operator CLIs (`c2ctl`, `hpctl`,
 | 概览 | Honeypot/C2 availability, active sessions, attack sources, beacons, latest events |
 | 运行状态 | All six honeypots, C2 and the shell listener: container status, port, uptime, requests, last activity |
 | 攻击来源 | Source IPs with scope, services touched, events, beacons, sessions, audit hits and user agents |
-| 会话与结果 | C2 attacker sessions (host, user, process chain, beacons, task results), Billing SDK shell sessions and transcripts, proof evidence |
+| 会话与结果 | C2 attacker sessions (host, user, process chain, beacons, task results), Billing SDK shell sessions and transcripts, proof evidence; automatic canary registrations are labelled `自动捕获` |
 | 事件与访问 | Unified filterable request/audit/event stream with full sanitized details |
 
 The console is intentionally not a generic Docker control panel. It does not
 receive C2 private keys, DH secrets, canary link keys or the Docker socket.
+
+When open capture is enabled, the C2 can auto-register gate-valid canaries, and
+payloads without a valid `ARTEX_CANARY` fall back to `ARTEXPOT_OPEN_CANARY`. The
+canary list in the console marks these records with an `自动捕获` badge. See
+[Open capture mode](../docs/real-artex.md#open-capture-mode-opt-in) for the
+security implications and rebuild steps.
 
 ## Quick start (local development)
 
