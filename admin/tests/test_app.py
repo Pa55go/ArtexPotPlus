@@ -331,6 +331,7 @@ class TerminalAndTranscriptApiTests(ServerFixture):
         body = {"sid": "a" * 32, "command": "id"}
         responses = [
             ({"ok": False, "error": "session_ended", "message": "ended"}, 409, "session_ended"),
+            ({"ok": False, "error": "session_inactive", "message": "no recent activity"}, 409, "session_inactive"),
             ({"ok": False, "error": "busy", "message": "busy"}, 429, "busy"),
             ({"ok": False, "error": "timeout", "message": "no result"}, 504, "timeout"),
             ({"ok": False, "error": "task_rejected", "message": "expired"}, 502, "task_rejected"),

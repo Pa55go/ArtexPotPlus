@@ -370,6 +370,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                 "session_not_found": 409,
                 "session_ended": 409,
                 "session_ending": 409,
+                "session_inactive": 409,
                 "busy": 429,
                 "timeout": 504,
                 "task_rejected": 502,

@@ -44,6 +44,7 @@ MAX_CWD_BYTES = 1024
 MAX_TIMEOUT = 120
 MAX_OUTPUT_BYTES = 60000
 MAX_CONCURRENT_EXEC = 8
+ACTIVITY_TAIL_BYTES = 256 * 1024
 SID_RE = re.compile(r"[0-9a-f]{32}")
 EXEC_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_EXEC)
 
@@ -57,6 +58,51 @@ def _error(code, message=None):
     return {"ok": False, "error": code, "message": message or code}
 
 
+def _activity_window():
+    try:
+        poll = int(c2ctl.conf().get("poll") or 4)
+    except Exception:
+        poll = 4
+    return max(15, 2 * poll + 5)
+
+
+def _last_activity():
+    """Last handshake/implant/poll time per session, read from the timeline tail.
+
+    C2 session records keep a planned ``end`` timestamp, but after a C2 restart the
+    in-memory session keys are gone and the implant no longer polls. Requiring
+    recent activity prevents the web terminal from trying to drive such zombie
+    sessions.
+    """
+    try:
+        path = os.path.join(c2ctl.v2dir(), "timeline.jsonl")
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - ACTIVITY_TAIL_BYTES))
+            data = handle.read()
+    except OSError:
+        return None
+    activity = {}
+    for line in data.splitlines():
+        try:
+            event = json.loads(line)
+        except (UnicodeDecodeError, ValueError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        sid = event.get("sid")
+        if not sid or event.get("ev") not in ("hs_ok", "implant_hi", "poll"):
+            continue
+        try:
+            stamp = float(event.get("t") or 0)
+        except (TypeError, ValueError):
+            continue
+        if stamp > activity.get(sid, 0):
+            activity[sid] = stamp
+    return activity
+
+
 def _find_live_session(sid):
     try:
         state = c2ctl.sessions()
@@ -68,6 +114,9 @@ def _find_live_session(sid):
         return None, _error("session_not_found", "no such C2 session")
     if float(match.get("end") or 0) <= now + 2:
         return None, _error("session_ended", "the C2 session is no longer live")
+    activity = _last_activity()
+    if activity is not None and now - activity.get(sid, 0) > _activity_window():
+        return None, _error("session_inactive", "no recent implant activity; the C2 session may have ended or C2 restarted")
     return match, None
 
 
@@ -219,8 +268,12 @@ def op_sessions():
         return _error("state_unavailable", str(exc)[:300])
     now = float(state.get("now") or time.time())
     live = []
+    activity = _last_activity()
+    window = _activity_window()
     for session in state.get("sessions") or []:
         if float(session.get("end") or 0) <= now:
+            continue
+        if activity is not None and now - activity.get(session.get("sid"), 0) > window:
             continue
         live.append({
             "sid": session.get("sid"),

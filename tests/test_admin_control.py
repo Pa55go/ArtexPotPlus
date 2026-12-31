@@ -41,8 +41,12 @@ class SessionListingTests(unittest.TestCase):
             {"sid": "a" * 32, "canary": "selftest-a", "src": "203.0.113.7", "end": now + 120, "hs_t": now - 20,
              "ua": "agent", "tok": "tok", "pid": 9, "cmd": "python3 -IB -"},
             {"sid": "c" * 32, "canary": "selftest-c", "end": now + 80, "hs_t": now - 5},
+            {"sid": "d" * 32, "canary": "selftest-d", "end": now + 80, "hs_t": now - 5},
         ]}
-        with mock.patch.object(admin_control.c2ctl, "sessions", return_value=state):
+        activity = {"a" * 32: now, "c" * 32: now}
+        with mock.patch.object(admin_control.c2ctl, "sessions", return_value=state), \
+                mock.patch.object(admin_control, "_last_activity", return_value=activity), \
+                mock.patch.object(admin_control, "_activity_window", return_value=20):
             result = admin_control.op_sessions()
         self.assertTrue(result["ok"])
         self.assertEqual([item["sid"] for item in result["sessions"]], ["c" * 32, "a" * 32])
