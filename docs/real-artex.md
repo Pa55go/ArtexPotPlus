@@ -136,6 +136,9 @@ C2 sessions have no automatic end by default (`C2_SESSION_LIFE=0`). A live sessi
 stays available until you interrupt it with **中断会话** in the console or
 `c2ctl terminate <sid>`, or until the target/C2 restarts. A positive
 `C2_SESSION_LIFE` restores the old finite lifetime.
+Ended sessions keep their terminal history: use **查看终端记录** to read the
+recorded commands and results, and check the session drawer for terminal first/last
+use times.
 
 Useful commands, all through `docker compose exec c2 c2ctl ...`:
 

@@ -167,6 +167,11 @@ returns a sealed kill signal on the implant's next poll; a currently running tas
 the implant exits. When the target is already unreachable, the record is still ended, and the control plane stops
 accepting it for terminal commands.
 
+Ended and terminated sessions remain viewable in the console. **查看终端记录** opens a read-only terminal with
+every recorded web-terminal command and its result; the session drawer also shows terminal first/last use times.
+This history is built from the full C2 timeline, not just the recent-events tail, so it remains available for
+long-running unlimited sessions.
+
 Unlimited sessions keep consuming implant polling and C2 memory/disk state while alive. Keep the open-capture
 window and session count under review; end sessions you no longer need, and use a finite `C2_SESSION_LIFE` or
 shorter lease if that fits your collection policy.

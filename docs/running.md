@@ -99,6 +99,8 @@ executes commands as signed C2 tasks; it is disabled when the token is empty. Se
 Live sessions can be ended from the console with **中断会话** or with
 `docker compose --profile admin exec c2 c2ctl terminate <sid>`. Sessions are unlimited by default; changing
 `C2_SESSION_LIFE` requires recreating C2 and every honeypot because the lifetime is rendered into payloads.
+Ended sessions still show a **查看终端记录** action that opens a read-only terminal with all recorded commands
+and outputs; the session drawer also shows terminal first/last use times.
 
 ```sh
 printf '%s' 'choose-a-strong-password' | python3 admin/auth.py hash

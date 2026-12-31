@@ -15,7 +15,7 @@ same signed task queue as `c2ctl queue`.
 | 概览 | Honeypot/C2 availability, active sessions, attack sources, beacons, latest events |
 | 运行状态 | All six honeypots, C2 and the shell listener: container status, port, uptime, requests, last activity |
 | 攻击来源 | Source IPs with scope, services touched, events, beacons, sessions, audit hits and user agents |
-| 会话与结果 | C2 attacker sessions (host, user, process chain, beacons, task results) with a web terminal for live sessions; Billing SDK Shell sessions with complete logs loaded on demand and downloadable; proof evidence; automatic canary registrations are labelled `自动捕获` |
+| 会话与结果 | C2 attacker sessions (host, user, process chain, beacons, task results, terminal first/last use) with a web terminal for live sessions and read-only terminal history for ended sessions; Billing SDK Shell sessions with complete logs loaded on demand and downloadable; proof evidence; automatic canary registrations are labelled `自动捕获` |
 | 事件与访问 | Unified filterable request/audit/event stream with full sanitized details |
 
 The console is intentionally not a generic Docker control panel. It does not
@@ -169,6 +169,13 @@ state.
   is marked `terminated_at` immediately. A positive `C2_SESSION_LIFE` restores
   the old finite lifetime; changing it requires rebuilding C2 and every honeypot
   because lifetime is rendered into the payloads.
+- Ended and terminated sessions remain viewable. Use **查看终端记录** on the
+  session card or **查看终端记录** in the session drawer to open a read-only
+  terminal showing every recorded web-terminal command, its operator, timestamp,
+  exit status and task output. The session drawer also shows **终端首次使用** and
+  **终端最近使用**. Terminal history is collected from the full C2 timeline
+  independently of the snapshot's recent-events tail, so long-running unlimited
+  sessions do not lose older commands in the UI.
 
 Leave `ADMIN_CONTROL_TOKEN` empty to disable the terminal. A token change requires
 recreating both `c2` and `admin`.
