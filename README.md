@@ -1,3 +1,5 @@
+<p align="center"><strong>English</strong> | <a href="README_CN.md">简体中文</a></p>
+
 <p align="center"><img src="docs/img/hero.svg" alt="ArtexPotPlus: an ARTEX agent attacks a honeypot and the honeypot runs code inside the agent's container" width="100%"></p>
 
 # ArtexPotPlus
