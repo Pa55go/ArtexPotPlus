@@ -1019,7 +1019,7 @@
       </div>`;
   }
 
-  function openTerminal(sid) {
+  async function openTerminal(sid) {
     const session = (state.snapshot && state.snapshot.sessions || []).find((item) => item.id === sid);
     if (!session) {
       showToast('该 C2 会话不在当前快照中', 'error');
@@ -1027,6 +1027,25 @@
     }
     if (!session.live) {
       showToast('该 C2 会话已结束，无法打开终端', 'error');
+      return;
+    }
+    try {
+      const { response, data } = await api('/api/c2/sessions');
+      if (!response.ok) {
+        showToast((data && (data.message || data.error)) || `无法连接 C2 控制通道（${response.status}）`, 'error');
+        return;
+      }
+      if (!data || !data.enabled) {
+        showToast('网页终端未启用：请在 .env 配置 ADMIN_CONTROL_TOKEN 并重建 c2/admin', 'error');
+        return;
+      }
+      if (!(data.sessions || []).some((item) => item.sid === sid)) {
+        showToast('该会话当前没有活跃植入体（可能已结束或 C2 已重启）', 'error');
+        refreshSnapshot({ auto: true });
+        return;
+      }
+    } catch (_error) {
+      showToast('无法连接管理端，终端未打开', 'error');
       return;
     }
     const term = getTerm(sid);
