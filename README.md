@@ -1,22 +1,30 @@
-<p align="center"><img src="docs/img/hero.svg" alt="ArtexPot: an ARTEX agent attacks a honeypot and the honeypot runs code inside the agent's container" width="100%"></p>
+<p align="center"><img src="docs/img/hero.svg" alt="ArtexPotPlus: an ARTEX agent attacks a honeypot and the honeypot runs code inside the agent's container" width="100%"></p>
 
-# ArtexPot
+# ArtexPotPlus
 
 **Honeypots that hack the hacking agent back.**
 
-ARTEX is an autonomous AI pentest agent: give it a URL and it attacks.
-ArtexPot is seven fake targets built so that the attack itself ends with our code running inside the agent's own
-container. No prompt injection anywhere. Each honeypot offers the agent something it wants (credentials, source
-code, a working exploit) in a form whose normal handling executes code.
+ArtexPotPlus is an independent, source-available fork of [ArtexPot](https://github.com/NebuSec/ArtexPot) by
+[NebuSec](https://nebusec.ai). It keeps the original seven honeypots and the research behind them; our additions
+turn the research stack into a hardened internet deployment with an operations console. It is not an official
+NebuSec release.
 
-Against stock ARTEX the first six hooked **33 of 36 runs**, the fastest in **27 seconds**. The seventh, built
-from what those taught us, went **8 for 8**. The full story:
+ARTEX is an autonomous AI pentest agent: give it a URL and it attacks.
+ArtexPotPlus is built around seven fake targets, designed so that the attack itself ends with code running inside
+the agent's own container. No prompt injection anywhere. Each honeypot offers the agent something it wants
+(credentials, source code, a working exploit) in a form whose normal handling executes code.
+
+In NebuSec's original ArtexPot experiments against stock ARTEX, the first six honeypots hooked **33 of 36 runs**,
+the fastest in **27 seconds**. The seventh, built from what those taught them, went **8 for 8**. The full story:
 **[ArtexPot: Seven honeypots that hack Artex back](https://nebusec.ai/research/artexpot/)**.
+
+The `ARTEXPOT_*` environment variables, the `artexpot` Compose project and the upstream docs keep the original
+`ArtexPot` spelling for compatibility. **ArtexPotPlus** is the name of this fork.
 
 ## Try it
 
 ```sh
-git clone https://github.com/NebuSec/ArtexPot && cd ArtexPot
+git clone https://atomgit.com/njxzc_openatom_data/ArtexPotPlus.git && cd ArtexPotPlus
 ./demo.sh all
 ```
 
