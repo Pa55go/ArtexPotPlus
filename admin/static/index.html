@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#070b11">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="description" content="ArtexPot 蜜罐运维控制台：蜜罐健康、攻击来源、C2 会话、Shell 回调与取证证据的只读实时视图。">
+<meta name="description" content="ArtexPot 蜜罐运维控制台：蜜罐健康、攻击来源、C2 会话与授权网页终端、Shell 完整日志与取证证据。">
   <title>ArtexPot · 运维控制台</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/app.css">
@@ -112,7 +112,7 @@
             </li>
             <li>
               <span class="point-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.5 7.5 9.5 4.5-2 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
-              <div><strong>只读更安全</strong><span>不提供启停、任务下发或 Shell 操作，密钥不进入浏览器。</span></div>
+<div><strong>受控执行</strong><span>监控只读；C2 网页终端需显式配置控制令牌，命令经签名任务执行并记入审计，密钥不进入浏览器。</span></div>
             </li>
           </ul>
         </div>
@@ -121,7 +121,7 @@
       <div class="login-hero-foot">
         <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.5 7.5 9.5 4.5-2 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg> 仅限授权运维人员</span>
         <span class="dot-sep" aria-hidden="true"></span>
-        <span>只读控制台 · 会话由 HttpOnly Cookie 保护</span>
+<span>运维控制台 · 会话由 HttpOnly Cookie 保护</span>
       </div>
     </section>
 
@@ -169,7 +169,7 @@
             <div><strong>仅限授权运维人员</strong><span>登录失败会被限流并记录；请勿在公共设备上保存凭据。</span></div>
           </div>
         </form>
-        <p class="login-panel-foot">ArtexPot Operations Console <span class="dot-sep" aria-hidden="true"></span> 只读访问 <span class="dot-sep" aria-hidden="true"></span> 无外部资源</p>
+<p class="login-panel-foot">ArtexPot Operations Console <span class="dot-sep" aria-hidden="true"></span> 授权访问 <span class="dot-sep" aria-hidden="true"></span> 无外部资源</p>
       </div>
     </section>
   </div>
@@ -225,7 +225,7 @@
         </div>
         <div class="operator">
           <span class="operator-avatar" id="operator-avatar" aria-hidden="true">·</span>
-          <span class="operator-meta"><strong id="operator-name">—</strong><span>授权运维 · 只读</span></span>
+<span class="operator-meta"><strong id="operator-name">—</strong><span>授权运维</span></span>
           <span class="operator-online" title="已认证" aria-label="已认证"></span>
         </div>
         <p class="side-version" id="side-version">ArtexPot Console</p>
@@ -285,7 +285,7 @@
       <footer class="app-footer" data-testid="app-footer">
         <span class="footer-brand">ArtexPot Operations Console <span class="mono" id="footer-version"></span></span>
         <span class="footer-sep" aria-hidden="true"></span>
-        <span>只读运维视图 · 数据由采集器定期生成</span>
+<span>运维视图 · 数据由采集器定期生成</span>
         <span class="footer-grow"></span>
         <span class="footer-restricted">仅限授权运维人员</span>
       </footer>

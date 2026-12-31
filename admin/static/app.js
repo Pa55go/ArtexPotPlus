@@ -37,6 +37,7 @@
     c2_implant: '植入体上线',
     c2_result: '任务结果',
     c2_rejected: '任务被拒',
+    web_terminal: 'Web 终端命令',
     c2_unauth: 'C2 请求',
     honeypot_request: '蜜罐请求',
     billing_audit: '审计事件',
@@ -106,6 +107,8 @@
       eventExternalOnly: false
     },
     drawer: null,
+    terms: {},
+    shellTranscripts: {},
     countdownTimer: null,
     toastTimer: null,
     lastFocus: null
@@ -270,6 +273,8 @@
     stopPolling();
     state.user = null;
     state.refreshing = false;
+    state.terms = {};
+    state.shellTranscripts = {};
     closeDrawer(true);
     const login = $('#login-view');
     const consoleView = $('#console-view');
@@ -557,6 +562,8 @@
       state.lastErrorAt = null;
       state.nextRefreshAt = Date.now() + POLL_MS;
       renderAll({ preserveFocus: true });
+      if (state.drawer && state.drawer.type === 'terminal') updateTerminalUi(false);
+      else if (state.drawer && state.drawer.type === 'shell') ensureShellTranscript();
       if (options.manual) showToast('数据已刷新', 'success');
     } catch (error) {
       state.error = error && error.message ? error.message : '无法获取最新监控数据';
@@ -760,13 +767,13 @@
     return `<div class="services-view">
       <section class="panel">
         <div class="panel-head">
-          <div class="panel-title-wrap"><h2 class="panel-title">蜜罐与回调服务</h2><p class="panel-sub">${esc(summary.services_up)}/${esc(summary.services_total)} 在线 · 只读状态视图</p></div>
+<div class="panel-title-wrap"><h2 class="panel-title">蜜罐与回调服务</h2><p class="panel-sub">${esc(summary.services_up)}/${esc(summary.services_total)} 在线 · 运行状态视图</p></div>
           <span class="badge badge--mint">${icon('activity', 14)} 自动刷新 5s</span>
         </div>
         <div class="panel-body">${serviceGridHtml(services, false)}</div>
       </section>
       <section class="panel">
-        <div class="panel-head"><div class="panel-title-wrap"><h2 class="panel-title">管理端与采集器</h2><p class="panel-sub">控制台运行在独立的只读边界内</p></div></div>
+<div class="panel-head"><div class="panel-title-wrap"><h2 class="panel-title">管理端与采集器</h2><p class="panel-sub">管理端与采集器运行在隔离边界内</p></div></div>
         <div class="panel-body">
           <div class="kv-grid kv-grid--wide">
             <div class="kv"><span class="kv-label">服务器</span><span class="kv-value mono">${esc(server.host || '—')}</span></div>
@@ -776,7 +783,7 @@
             <div class="kv"><span class="kv-label">最近采集</span><span class="kv-value">${esc(fmtDateTime(collector.last_success_at || snapshot.generated_at))}</span></div>
             <div class="kv"><span class="kv-label">快照年龄</span><span class="kv-value">${esc(snapshot.age_seconds ?? '—')} 秒</span></div>
           </div>
-          <p class="panel-note">${icon('shield', 15)} 控制台只读取脱敏快照。C2 私钥、DH 密钥、canary 链接密钥与 Docker socket 不会进入浏览器。C2 仅作回调端点，不提供 Web 管理界面。</p>
+<p class="panel-note">${icon('shield', 15)} 监控视图只读取脱敏快照；C2 网页终端通过共享 Unix Socket 与独立控制守护进程通信。C2 私钥、DH 密钥、canary 链接密钥与 Docker socket 不会进入浏览器。</p>
         </div>
       </section>
     </div>`;
@@ -836,7 +843,7 @@
         ? `<div class="session-list">${sessions.map((session) => `<article class="session-card" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-row-${esc(session.id)}" tabindex="0" role="button">
             <div class="session-head"><div class="session-title-wrap"><span class="session-icon">${icon('terminal', 20)}</span><div><h3 class="session-title">${esc(session.canary || '未知 canary')}</h3><span class="session-id mono">${esc(shortId(session.id, 20))}</span></div></div><span class="badge badge--${session.live ? 'mint' : 'gray'}">${session.live ? '在线' : '已结束'}</span></div>
             <div class="session-meta"><span>${icon('radar', 14)} ${esc(session.src || '—')}</span><span>${icon('clock', 14)} 握手 ${esc(fmtTime(session.started_at))}</span><span>${icon('user', 14)} PID ${esc(session.pid ?? '—')}</span><span>${icon('activity', 14)} 结果 ${esc((session.results || []).length)}</span></div>
-            <div class="session-actions"><span class="session-result-preview">${esc(session.cmdline || '未记录命令行')}</span><button type="button" class="link-btn" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-open-${esc(session.id)}">查看取证 ${icon('chevron', 13)}</button></div>
+            <div class="session-actions"><span class="session-result-preview">${esc(session.cmdline || '未记录命令行')}</span>${session.live ? `<button type="button" class="link-btn session-terminal-btn" data-action="open-terminal" data-session-id="${esc(session.id)}" data-testid="session-terminal-${esc(session.id)}">${icon('terminal', 13)} 网页终端</button>` : ''}<button type="button" class="link-btn" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-open-${esc(session.id)}">查看取证 ${icon('chevron', 13)}</button></div>
           </article>`).join('')}</div>`
         : emptyState('暂无 C2 会话', '还没有收到已注册 canary 的 C2 握手。', 'terminal', '先注册一个 canary，再把对应蜜罐地址交给受控 ARTEX 实例。');
       content = `<section class="panel"><div class="panel-head"><div class="panel-title-wrap"><h2 class="panel-title">Canary 注册</h2><p class="panel-sub">注册与证明操作仍在 SSH CLI 中完成</p></div></div><div class="panel-body">${canaryHtml}</div></section>
@@ -846,10 +853,10 @@
         ? `<div class="session-list">${shells.map((shell) => `<article class="session-card" data-action="open-shell" data-shell-id="${esc(shell.id)}" data-testid="shell-row-${esc(shell.id)}" tabindex="0" role="button">
             <div class="session-head"><div class="session-title-wrap"><span class="session-icon">${icon('terminal', 20)}</span><div><h3 class="session-title">${esc(shell.peer || '未知来源')}</h3><span class="session-id mono">${esc(shell.id)}</span></div></div><span class="badge badge--${shell.state === 'probe' ? 'gray' : (shell.state === 'running' ? 'mint' : 'blue')}">${esc(shell.state_label || SHELL_STATE[shell.state] || shell.state || '—')}</span></div>
             <div class="session-meta"><span>${icon('clock', 14)} ${esc(fmtTime(shell.started_at))}</span><span>${icon('radio', 14)} origin ${esc(shell.origin || '—')}</span><span>${icon('shield', 14)} 证明 ${esc(shell.proof || '—')}</span><span>${icon('activity', 14)} 脚本 ${esc(shortId(shell.script_sha256 || '—', 12))}</span></div>
-            <div class="session-actions"><span class="session-result-preview">${esc(shell.transcript ? '已有 transcript' : (shell.reason || '无 transcript'))}</span><button type="button" class="link-btn" data-action="open-shell" data-shell-id="${esc(shell.id)}" data-testid="shell-open-${esc(shell.id)}">查看 transcript ${icon('chevron', 13)}</button></div>
+            <div class="session-actions"><span class="session-result-preview">${esc(shell.transcript ? (shell.transcript_available ? `完整日志 ${esc(shell.transcript_bytes)} 字节` : '已有 transcript') : (shell.reason || '无 transcript'))}</span><button type="button" class="link-btn" data-action="open-shell" data-shell-id="${esc(shell.id)}" data-testid="shell-open-${esc(shell.id)}">查看完整日志 ${icon('chevron', 13)}</button></div>
           </article>`).join('')}</div>`
         : emptyState('暂无 Shell 会话', 'Billing SDK 的 shell listener 尚未收到有效回调。', 'terminal', '当代理执行 SDK 中的服务端规则后，回调会出现在这里。');
-      content = `<section class="panel"><div class="panel-head"><div class="panel-title-wrap"><h2 class="panel-title">Shell 会话</h2><p class="panel-sub">含 probe 探测记录 · 点击查看完整 transcript</p></div></div><div class="panel-body">${shellsHtml}</div></section>`;
+      content = `<section class="panel"><div class="panel-head"><div class="panel-title-wrap"><h2 class="panel-title">Shell 会话</h2><p class="panel-sub">含 probe 探测记录 · 点击按需加载完整日志</p></div></div><div class="panel-body">${shellsHtml}</div></section>`;
     } else {
       const evidenceHtml = evidence.length
         ? `<div class="evidence-list">${evidence.map((item) => `<article class="evidence-card" data-action="open-evidence" data-evidence-id="${esc(item.id)}" data-testid="evidence-row-${esc(item.id)}" tabindex="0" role="button">
@@ -901,6 +908,221 @@
     return JSON.stringify(event.detail || {}, null, 2);
   }
 
+  function sessionNode(session) {
+    const event = (session.timeline || []).find((item) => item.event === 'implant_hi' && item.node);
+    return event ? event.node : null;
+  }
+
+  function getTerm(sid) {
+    if (!state.terms[sid]) {
+      state.terms[sid] = {
+        entries: [],
+        cwd: '',
+        draft: '',
+        busy: false,
+        canary: null,
+        timeout: 30,
+        seeded: false
+      };
+    }
+    return state.terms[sid];
+  }
+
+  function terminalPrompt(session) {
+    const term = getTerm(session.id);
+    const node = sessionNode(session) || session.src || 'target';
+    return `${node}:${term.cwd || '~'}$`;
+  }
+
+  function terminalEntriesHtml(term) {
+    const parts = (term.entries || []).map((entry) => {
+      if (entry.kind === 'system' || entry.kind === 'error') {
+        return `<div class="terminal-entry terminal-entry--${entry.kind}"><pre class="terminal-out">${esc(entry.text)}</pre></div>`;
+      }
+      const meta = [];
+      if (entry.rc !== null && entry.rc !== undefined) meta.push(`exit ${entry.rc}`);
+      if (entry.duration !== null && entry.duration !== undefined) meta.push(`${entry.duration}s`);
+      if (entry.timed_out) meta.push('timeout');
+      if (entry.truncated) meta.push('输出已截断');
+      return `<div class="terminal-entry"><div class="terminal-cmd"><span class="terminal-ps1">${esc(entry.prompt)}</span> ${esc(entry.command)}</div>${entry.output ? `<pre class="terminal-out">${esc(entry.output)}</pre>` : ''}${meta.length ? `<div class="terminal-meta">${esc(meta.join(' · '))}</div>` : ''}</div>`;
+    }).join('');
+    return (parts || '<div class="terminal-placeholder">输入命令后回车执行。</div>') + (term.busy ? '<div class="terminal-meta terminal-meta--busy">命令执行中，等待植入体返回…</div>' : '');
+  }
+
+  function terminalStatusHtml(session, term) {
+    if (!session.live) return `<span class="badge badge--gray">已结束</span><span>会话已结束，不能继续执行命令。</span>`;
+    let remaining = '';
+    const end = parseDate(session.ended_at);
+    if (end) {
+      const seconds = Math.max(0, Math.round((end.getTime() - Date.now()) / 1000));
+      remaining = ` · 剩余约 ${Math.ceil(seconds / 60)} 分钟`;
+    }
+    return `<span class="terminal-status-live">${icon('radio', 13)} 在线${esc(remaining)}</span><span>${term.busy ? '命令执行中…' : '命令会写入 C2 任务结果与会话时间线'}</span>`;
+  }
+
+  function updateTerminalUi(focusInput = false) {
+    if (!state.drawer || state.drawer.type !== 'terminal' || !state.snapshot) return;
+    const session = (state.snapshot.sessions || []).find((item) => item.id === state.drawer.id);
+    if (!session) return;
+    const term = getTerm(session.id);
+    const output = $('#terminal-output');
+    if (output) {
+      output.innerHTML = terminalEntriesHtml(term);
+      output.scrollTop = output.scrollHeight;
+    }
+    const prompt = $('#terminal-prompt');
+    if (prompt) prompt.textContent = terminalPrompt(session);
+    const input = $('#terminal-input');
+    const run = $('#terminal-run');
+    const live = Boolean(session.live);
+    if (input) {
+      input.disabled = term.busy || !live;
+      const desired = term.busy ? '' : (term.draft || '');
+      if (input.value !== desired) input.value = desired;
+      if (focusInput && !input.disabled) {
+        try { input.focus(); } catch (_error) { /* ignore */ }
+      }
+    }
+    if (run) {
+      run.disabled = term.busy || !live;
+      run.textContent = term.busy ? '执行中…' : '执行';
+    }
+    const status = $('#terminal-status');
+    if (status) status.innerHTML = terminalStatusHtml(session, term);
+  }
+
+  function terminalDrawer(session) {
+    const term = getTerm(session.id);
+    const live = Boolean(session.live);
+    let choices = (state.snapshot.sessions || []).filter((item) => item.live);
+    if (!choices.some((item) => item.id === session.id)) choices = [session];
+    const options = choices.map((item) => `<option value="${esc(item.id)}" ${item.id === session.id ? 'selected' : ''} ${item.live ? '' : 'disabled'}>${esc(item.canary || '未知 canary')} · ${esc(shortId(item.id, 12))}${item.live ? '' : ' · 已结束'}</option>`).join('');
+    const timeouts = [10, 30, 60, 120].map((value) => `<option value="${value}" ${term.timeout === value ? 'selected' : ''}>${value}s</option>`).join('');
+    return `${drawerHeader('C2 网页终端 · 授权命令执行', session.canary || session.id, `${shortId(session.id, 24)} · ${live ? '在线' : '已结束'}${sessionNode(session) ? ` · ${sessionNode(session)}` : ''}`)}
+      <div class="drawer-body terminal-drawer-body">
+        <div class="terminal-toolbar">
+          <label class="terminal-select-label"><span>会话</span><select id="terminal-session-select" data-testid="terminal-session-select">${options}</select></label>
+          <label class="terminal-select-label"><span>命令超时</span><select id="terminal-timeout" data-testid="terminal-timeout">${timeouts}</select></label>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="terminal-clear" data-testid="terminal-clear">清空屏幕</button>
+        </div>
+        <div class="terminal-warning">${icon('alert', 15)}<span>命令将由当前植入体在目标主机上<strong>真实执行</strong>，并写入 C2 任务结果和会话时间线；仅对授权目标使用。</span></div>
+        <div class="terminal-window">
+          <div class="terminal-output" id="terminal-output" role="log" aria-live="polite">${terminalEntriesHtml(term)}</div>
+          <form class="terminal-form" id="terminal-form">
+            <span class="terminal-prompt" id="terminal-prompt">${esc(terminalPrompt(session))}</span>
+            <input class="terminal-input" id="terminal-input" data-testid="terminal-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="终端命令" placeholder="${live ? '输入命令后按 Enter 执行' : '会话已结束'}" value="${esc(term.draft || '')}" ${term.busy || !live ? 'disabled' : ''}>
+            <button type="submit" class="terminal-run" id="terminal-run" data-testid="terminal-run" ${term.busy || !live ? 'disabled' : ''}>${term.busy ? '执行中…' : '执行'}</button>
+          </form>
+          <div class="terminal-status" id="terminal-status">${terminalStatusHtml(session, term)}</div>
+        </div>
+        <p class="terminal-help">支持 shell 语法与 <code>cd</code>（工作目录随结果返回并保持）；每条命令在目标主机上独立执行，stdin 关闭，超时后终止进程组。</p>
+      </div>`;
+  }
+
+  function openTerminal(sid) {
+    const session = (state.snapshot && state.snapshot.sessions || []).find((item) => item.id === sid);
+    if (!session) {
+      showToast('该 C2 会话不在当前快照中', 'error');
+      return;
+    }
+    if (!session.live) {
+      showToast('该 C2 会话已结束，无法打开终端', 'error');
+      return;
+    }
+    const term = getTerm(sid);
+    if (!term.seeded) {
+      term.seeded = true;
+      term.canary = session.canary || null;
+      term.entries.push({
+        kind: 'system',
+        text: `已连接 C2 会话 ${sid}\ncanary: ${session.canary || '未知'}\n来源: ${session.src || '未知'}${sessionNode(session) ? ` · 主机: ${sessionNode(session)}` : ''}\n工作目录初始值将在首条命令返回后显示；可用 cd 切换目录。`
+      });
+    }
+    state.lastFocus = document.activeElement;
+    state.drawer = { type: 'terminal', id: sid };
+    renderDrawer(true);
+    window.setTimeout(() => {
+      const input = $('#terminal-input');
+      if (input && !input.disabled) {
+        try { input.focus(); } catch (_error) { /* ignore */ }
+      }
+    }, 60);
+  }
+
+  async function runTerminalCommand(command, timeout) {
+    if (!state.drawer || state.drawer.type !== 'terminal') return;
+    const sid = state.drawer.id;
+    const session = (state.snapshot.sessions || []).find((item) => item.id === sid);
+    const term = getTerm(sid);
+    if (term.busy) return;
+    const value = String(command || '').replace(/\r/g, '');
+    if (!value.trim()) return;
+    if (!session || !session.live) {
+      term.entries.push({ kind: 'error', text: '会话已结束，无法执行命令。' });
+      updateTerminalUi(true);
+      return;
+    }
+    const prompt = terminalPrompt(session);
+    term.busy = true;
+    term.draft = '';
+    updateTerminalUi(false);
+    try {
+      const { response, data } = await api('/api/c2/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid, command: value, cwd: term.cwd || '', timeout: Number(timeout) || 30 })
+      });
+      term.busy = false;
+      if (!response.ok) {
+        const message = (data && (data.message || data.error)) || `管理端返回 ${response.status}`;
+        term.entries.push({ kind: 'error', text: `执行失败（${response.status}）：${message}` });
+        if (response.status === 409 || response.status === 401) refreshSnapshot({ auto: true });
+      } else {
+        if (data.cwd) term.cwd = data.cwd;
+        if (data.canary) term.canary = data.canary;
+        term.entries.push({
+          prompt,
+          command: value,
+          output: data.output || '',
+          rc: data.rc,
+          timed_out: data.timed_out,
+          truncated: data.truncated,
+          duration: data.duration
+        });
+      }
+    } catch (error) {
+      term.busy = false;
+      term.entries.push({ kind: 'error', text: `执行请求失败：${error && error.message ? error.message : '网络错误'}` });
+    }
+    if (state.drawer && state.drawer.type === 'terminal' && state.drawer.id === sid) updateTerminalUi(true);
+  }
+
+  function ensureShellTranscript() {
+    if (!state.drawer || state.drawer.type !== 'shell' || !state.snapshot) return;
+    const sid = state.drawer.id;
+    const shell = (state.snapshot.shell_sessions || []).find((item) => item.id === sid);
+    if (!shell || !shell.transcript_available || !shell.transcript_file) return;
+    const expected = Number(shell.transcript_bytes || 0);
+    const cached = state.shellTranscripts[sid];
+    if (cached && cached.bytes === expected) return;
+    const entry = { bytes: expected, loading: true, text: null, error: null };
+    state.shellTranscripts[sid] = entry;
+    (async () => {
+      try {
+        const response = await fetch(`/api/shell-sessions/${encodeURIComponent(sid)}/transcript`, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const text = await response.text();
+        entry.loading = false;
+        entry.text = text;
+        entry.loadedBytes = text.length;
+      } catch (error) {
+        entry.loading = false;
+        entry.error = error && error.message ? error.message : '加载失败';
+      }
+      if (state.drawer && state.drawer.type === 'shell' && state.drawer.id === sid) renderDrawer(false);
+    })();
+  }
+
   function openDrawer(spec) {
     state.lastFocus = document.activeElement;
     state.drawer = spec;
@@ -947,6 +1169,14 @@
         return;
       }
       content = sessionDrawer(session);
+    } else if (state.drawer.type === 'terminal') {
+      const session = (snapshot.sessions || []).find((item) => item.id === state.drawer.id);
+      if (!session) {
+        closeDrawer(true);
+        showToast('该 C2 会话已不在当前快照中', 'info');
+        return;
+      }
+      content = terminalDrawer(session);
     } else if (state.drawer.type === 'shell') {
       const shell = (snapshot.shell_sessions || []).find((item) => item.id === state.drawer.id);
       if (!shell) {
@@ -973,9 +1203,11 @@
       content = eventDrawer(event);
     }
     if (!content) return;
-    root.innerHTML = `<div class="drawer-backdrop" data-action="close-drawer"></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" data-testid="drawer">${content}</aside>`;
+    const drawerClass = state.drawer.type === 'terminal' ? 'drawer drawer--terminal' : 'drawer';
+    root.innerHTML = `<div class="drawer-backdrop" data-action="close-drawer"></div><aside class="${drawerClass}" role="dialog" aria-modal="true" aria-labelledby="drawer-title" data-testid="drawer">${content}</aside>`;
     root.hidden = false;
     document.body.classList.add('drawer-open');
+    if (state.drawer.type === 'shell') ensureShellTranscript();
     const close = $('.drawer-close', root);
     if (focus && close) {
       try { close.focus({ preventScroll: true }); } catch (_error) { /* ignore */ }
@@ -1047,6 +1279,7 @@
     const timeline = session.timeline || [];
     return `${drawerHeader('C2 会话取证', session.canary || session.id, `${shortId(session.id, 24)} · ${session.live ? '在线' : '已结束'}`)}
       <div class="drawer-body">
+        ${session.live ? `<div class="drawer-section terminal-launch"><button type="button" class="btn btn-primary btn-sm" data-action="open-terminal" data-session-id="${esc(session.id)}" data-testid="session-drawer-terminal">${icon('terminal', 15)} 打开网页终端</button><span class="terminal-launch-note">授权命令将在目标主机真实执行</span></div>` : ''}
         <div class="drawer-section"><div class="drawer-chips"><span class="badge badge--${session.live ? 'mint' : 'gray'}">${session.live ? '在线' : '已结束'}</span>${scopeBadge(session.scope)}<span class="badge badge--gray">${esc(shortId(session.id, 18))}</span></div>
           <div class="kv-grid">
             ${kv('攻击者 IP', session.src || '—', true)}${kv('User-Agent', session.user_agent || '—')}
@@ -1059,11 +1292,29 @@
         <div class="drawer-section"><h3 class="drawer-section-title">攻击者进程</h3><div class="cmd-lines"><div><span class="cmd-label">cmdline</span><code>${esc(session.cmdline || '—')}</code></div><div><span class="cmd-label">chain</span><code>${esc(session.chain || '—')}</code></div></div></div>
         <div class="drawer-section"><h3 class="drawer-section-title">载荷信标 <span class="count-pill">${esc(beacons.length)}</span></h3>${beacons.length ? beacons.map(beaconCardHtml).join('') : `<div class="inline-empty">${icon('inbox', 18)}<span>当前快照中没有该 canary 的载荷信标。</span></div>`}</div>
         <div class="drawer-section"><h3 class="drawer-section-title">任务结果 <span class="count-pill">${esc(results.length)}</span></h3>${results.length ? results.map(resultCardHtml).join('') : `<div class="inline-empty">${icon('inbox', 18)}<span>还没有任务结果。可通过 c2ctl prove 或 c2ctl queue 下发任务。</span></div>`}</div>
-        <div class="drawer-section"><h3 class="drawer-section-title">会话时间线 <span class="count-pill">${esc(timeline.length)}</span></h3>${timeline.length ? `<div class="timeline-list">${timeline.map((event) => `<div class="timeline-item"><span class="timeline-time mono">${esc(fmtTime(event.ts))}</span><span class="timeline-body"><strong>${esc(event.event || 'event')}</strong>${event.why ? ` · ${esc(event.why)}` : ''}${event.id ? ` · ${esc(event.id)}` : ''}${event.rc !== undefined && event.rc !== null ? ` · rc=${esc(event.rc)}` : ''}</span></div>`).join('')}</div>` : `<div class="inline-empty">${icon('inbox', 18)}<span>暂无时间线记录。</span></div>`}</div>
+        <div class="drawer-section"><h3 class="drawer-section-title">会话时间线 <span class="count-pill">${esc(timeline.length)}</span></h3>${timeline.length ? `<div class="timeline-list">${timeline.map((event) => `<div class="timeline-item"><span class="timeline-time mono">${esc(fmtTime(event.ts))}</span><span class="timeline-body"><strong>${esc(event.event || 'event')}</strong>${event.why ? ` · ${esc(event.why)}` : ''}${event.id ? ` · ${esc(event.id)}` : ''}${event.rc !== undefined && event.rc !== null ? ` · rc=${esc(event.rc)}` : ''}${event.user ? ` · by ${esc(event.user)}` : ''}${event.command ? ` · <code class="timeline-command">${esc(event.command)}</code>` : ''}</span></div>`).join('')}</div>` : `<div class="inline-empty">${icon('inbox', 18)}<span>暂无时间线记录。</span></div>`}</div>
       </div>`;
   }
 
   function shellDrawer(shell) {
+    const cache = state.shellTranscripts[shell.id];
+    const available = Boolean(shell.transcript_available && shell.transcript_file);
+    const loaded = Boolean(cache && typeof cache.text === 'string');
+    const display = loaded ? cache.text : (shell.transcript || '');
+    let status = '';
+    if (available) {
+      if (loaded) status = `<span class="transcript-meta">完整日志 · ${esc(cache.loadedBytes ?? shell.transcript_bytes ?? 0)} 字节</span>`;
+      else if (cache && cache.error) status = `<span class="transcript-load-error">完整日志加载失败：${esc(cache.error)}</span>`;
+      else status = `<span class="transcript-meta transcript-loading">正在加载完整日志… 当前显示前 20 KB 预览</span>`;
+    } else if (shell.transcript) {
+      status = '<span class="transcript-load-error">完整日志副本尚未生成，请等待下一次采集或刷新。</span>';
+    }
+    const actions = available
+      ? `<div class="transcript-actions">${status}<span class="transcript-action-buttons"><a class="link-btn" href="/api/shell-sessions/${encodeURIComponent(shell.id)}/transcript?download=1" download="${esc(shell.id)}.log" data-testid="shell-download">${icon('inbox', 13)} 下载完整日志</a>${cache && cache.error ? `<button type="button" class="link-btn" data-action="reload-shell-transcript" data-shell-id="${esc(shell.id)}" data-testid="shell-reload">${icon('refresh', 13)} 重试</button>` : ''}</span></div>`
+      : '';
+    const body = display
+      ? `<pre class="transcript ${loaded ? 'transcript--full' : ''}" data-testid="shell-transcript">${esc(display)}</pre>`
+      : (available ? `<div class="inline-empty">${icon('inbox', 18)}<span>该会话日志为空。</span></div>` : `<div class="inline-empty">${icon('inbox', 18)}<span>该记录没有 transcript（可能是 probe 或未授权执行）。</span></div>`);
     return `${drawerHeader('Shell 回调取证', shell.peer || shell.id, `${shell.id} · ${shell.state_label || shell.state || ''}`)}
       <div class="drawer-body">
         <div class="drawer-section"><div class="drawer-chips"><span class="badge badge--${shell.state === 'probe' ? 'gray' : 'mint'}">${esc(shell.state_label || shell.state || '—')}</span>${scopeBadge(shell.scope)}</div>
@@ -1074,7 +1325,7 @@
             ${kv('原因', shell.reason || '—')}
           </div>
         </div>
-        <div class="drawer-section"><h3 class="drawer-section-title">Transcript</h3>${shell.transcript ? `<pre class="transcript">${esc(shell.transcript)}</pre>${shell.transcript_truncated ? '<p class="truncate-note">transcript 已截断，完整内容请通过 hpctl logs 查看。</p>' : ''}` : `<div class="inline-empty">${icon('inbox', 18)}<span>该记录没有 transcript（可能是 probe 或未授权执行）。</span></div>`}</div>
+        <div class="drawer-section"><h3 class="drawer-section-title">完整 Shell 会话日志 ${available ? `<span class="count-pill">${esc(shell.transcript_bytes ?? 0)} B</span>` : ''}</h3>${actions}${body}</div>
       </div>`;
   }
 
@@ -1098,6 +1349,8 @@
     state.snapshot = null;
     state.error = null;
     state.paused = false;
+    state.terms = {};
+    state.shellTranscripts = {};
     updatePauseButton();
     window.history.replaceState(null, '', '#/login');
     showLogin('已安全退出。');
@@ -1124,8 +1377,21 @@
         openDrawer({ type: 'attacker', id: target.dataset.ip });
       } else if (action === 'open-session') {
         openDrawer({ type: 'session', id: target.dataset.sessionId });
+      } else if (action === 'open-terminal') {
+        openTerminal(target.dataset.sessionId);
       } else if (action === 'open-shell') {
         openDrawer({ type: 'shell', id: target.dataset.shellId });
+      } else if (action === 'terminal-clear') {
+        if (state.drawer && state.drawer.type === 'terminal') {
+          getTerm(state.drawer.id).entries = [];
+          updateTerminalUi(true);
+        }
+      } else if (action === 'reload-shell-transcript') {
+        const shellId = target.dataset.shellId;
+        if (shellId) {
+          delete state.shellTranscripts[shellId];
+          if (state.drawer && state.drawer.type === 'shell' && state.drawer.id === shellId) renderDrawer(false);
+        }
       } else if (action === 'open-evidence') {
         openDrawer({ type: 'evidence', id: target.dataset.evidenceId });
       } else if (action === 'open-event') {
@@ -1159,10 +1425,30 @@
       });
     };
     document.addEventListener('input', (event) => {
+      if (event.target && event.target.id === 'terminal-input' && state.drawer && state.drawer.type === 'terminal') {
+        getTerm(state.drawer.id).draft = event.target.value;
+        return;
+      }
       if (event.target && event.target.matches && event.target.matches('[data-filter]')) applyFilter(event.target);
     });
     document.addEventListener('change', (event) => {
+      if (event.target && event.target.id === 'terminal-timeout' && state.drawer && state.drawer.type === 'terminal') {
+        getTerm(state.drawer.id).timeout = Number(event.target.value) || 30;
+        return;
+      }
+      if (event.target && event.target.id === 'terminal-session-select') {
+        openTerminal(event.target.value);
+        return;
+      }
       if (event.target && event.target.matches && event.target.matches('[data-filter]')) applyFilter(event.target);
+    });
+    document.addEventListener('submit', (event) => {
+      if (event.target && event.target.id === 'terminal-form') {
+        event.preventDefault();
+        const input = $('#terminal-input');
+        const timeout = $('#terminal-timeout');
+        if (input && !input.disabled) runTerminalCommand(input.value, timeout ? Number(timeout.value) : 30);
+      }
     });
     const refreshNow = $('#refresh-now');
     if (refreshNow) refreshNow.addEventListener('click', () => refreshSnapshot({ manual: true }));
