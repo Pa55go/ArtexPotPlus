@@ -12,4 +12,10 @@ c2ctl render                                            # out/loader.py (= stage
 c2ctl push-implant                                      # the server sends exactly these bytes after a handshake
 touch "$S/out/.ready"                                   # honeypot containers wait for this before building payloads
 echo "session server on :18080 (published as ${C2_HOST}:${C2_PORT}); loader $(wc -c < "$S/out/loader.py") bytes"
+mkdir -p /run/artexpot-control
+if [ -n "${ADMIN_CONTROL_TOKEN:-}" ]; then
+	python3 -I /app/c2/admin_control.py &
+else
+	echo "admin web terminal disabled: ADMIN_CONTROL_TOKEN is not set"
+fi
 exec python3 -I /app/c2/server.py "$S/callbacks.jsonl" 18080 "$S/c2"
