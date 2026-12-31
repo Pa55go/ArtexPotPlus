@@ -63,7 +63,7 @@ def _activity_window():
         poll = int(c2ctl.conf().get("poll") or 4)
     except Exception:
         poll = 4
-    return max(15, 2 * poll + 5)
+    return max(60, 3 * poll + 15)
 
 
 def _last_activity():
@@ -92,7 +92,8 @@ def _last_activity():
         if not isinstance(event, dict):
             continue
         sid = event.get("sid")
-        if not sid or event.get("ev") not in ("hs_ok", "implant_hi", "poll"):
+        if not sid or event.get("ev") not in ("hs_ok", "implant_hi", "poll", "result", "task_rejected",
+                                              "msg", "bye", "delivered"):
             continue
         try:
             stamp = float(event.get("t") or 0)
@@ -112,7 +113,8 @@ def _find_live_session(sid):
     match = next((s for s in state.get("sessions") or [] if s.get("sid") == sid), None)
     if match is None:
         return None, _error("session_not_found", "no such C2 session")
-    if float(match.get("end") or 0) <= now + 2:
+    end = float(match.get("end") or 0)
+    if end and end <= now + 2:
         return None, _error("session_ended", "the C2 session is no longer live")
     activity = _last_activity()
     if activity is not None and now - activity.get(sid, 0) > _activity_window():
@@ -271,21 +273,24 @@ def op_sessions():
     activity = _last_activity()
     window = _activity_window()
     for session in state.get("sessions") or []:
-        if float(session.get("end") or 0) <= now:
+        end = float(session.get("end") or 0)
+        if end and end <= now:
             continue
         if activity is not None and now - activity.get(session.get("sid"), 0) > window:
             continue
+        unlimited = bool(session.get("unlimited") or not end)
         live.append({
             "sid": session.get("sid"),
             "canary": session.get("canary"),
             "src": session.get("src"),
             "user_agent": session.get("ua"),
             "started_at": session.get("hs_t"),
-            "ends_at": session.get("end"),
+            "ends_at": None if unlimited else session.get("end"),
             "token": session.get("tok"),
             "pid": session.get("pid"),
             "cmdline": session.get("cmd"),
-            "remaining": max(0, int(float(session.get("end") or 0) - now)),
+            "unlimited": unlimited,
+            "remaining": None if unlimited else max(0, int(end - now)),
         })
     live.sort(key=lambda item: item.get("started_at") or 0, reverse=True)
     return {"ok": True, "sessions": live, "now": now}
@@ -317,11 +322,12 @@ def op_exec(req):
     canary = session.get("canary")
     if not isinstance(canary, str):
         return _error("session_invalid", "session has no canary")
-    remaining = float(session.get("end") or 0) - time.time()
-    if remaining < 6:
+    end = float(session.get("end") or 0)
+    remaining = (end - time.time()) if end else None
+    if remaining is not None and remaining < 6:
         return _error("session_ending", "the C2 session is about to end")
-    inner_timeout = min(timeout, MAX_TIMEOUT, max(1, int(remaining - 4)))
-    task_timeout = min(inner_timeout + 4, max(1, int(remaining - 1)))
+    inner_timeout = min(timeout, MAX_TIMEOUT, max(1, int(remaining - 4))) if remaining is not None else min(timeout, MAX_TIMEOUT)
+    task_timeout = min(inner_timeout + 4, max(1, int(remaining - 1))) if remaining is not None else inner_timeout + 4
     marker = "__ARTEXPOT_TERM_" + secrets.token_hex(8) + "__"
     source = _build_command_source(command, cwd, inner_timeout, marker, MAX_OUTPUT_BYTES)
     tid = "web-%s-%s" % (time.strftime("%H%M%S", time.gmtime()), secrets.token_hex(3))
@@ -349,6 +355,30 @@ def op_exec(req):
         "timed_out": parsed["timed_out"] or result.get("rc") == "timeout",
         "truncated": parsed["truncated"] or bool(result.get("tr")),
         "duration": result.get("dt"),
+    }
+
+
+def op_terminate(req):
+    sid = req.get("sid")
+    user = req.get("user") or "admin"
+    if not isinstance(sid, str) or not SID_RE.fullmatch(sid):
+        return _error("invalid_request", "sid must be a 32-character session id")
+    if not isinstance(user, str) or len(user) > 200:
+        user = "admin"
+    try:
+        result = c2ctl.terminate(sid, by="web:" + user)
+    except (Exception, SystemExit) as exc:
+        return _error("state_unavailable", str(exc)[:300])
+    if not result:
+        return _error("state_unavailable", "session state unavailable")
+    if not result.get("ok"):
+        return _error(str(result.get("error") or "terminate_failed"), "could not terminate session")
+    return {
+        "ok": True,
+        "sid": result.get("sid") or sid,
+        "canary": result.get("canary"),
+        "terminated_at": result.get("terminated_at"),
+        "already": bool(result.get("already")),
     }
 
 
@@ -387,6 +417,8 @@ class ControlHandler(socketserver.StreamRequestHandler):
                         response = _error("internal_error", repr(exc)[:300])
                     finally:
                         EXEC_SLOTS.release()
+            elif op == "terminate":
+                response = op_terminate(req)
             else:
                 response = _error("unknown_op", "unknown control operation")
             self._send(response)

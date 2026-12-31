@@ -736,6 +736,11 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
             sink.add(kind="web_terminal", source="c2", ts=ts, severity="high",
                      summary="Web 终端命令 · %s" % (rec.get("id") or "?"), src=None, method=None,
                      ua=None, canary=canary, session_id=sid, detail=detail)
+        elif kind == "session_terminated":
+            detail = {k: rec.get(k) for k in ("sid", "canary", "by", "src", "authed") if rec.get(k) is not None}
+            sink.add(kind="session_terminated", source="c2", ts=ts, severity="high",
+                     summary="C2 会话已中断 · %s" % ((sid or "?")[:12]), src=None, method=None,
+                     ua=None, canary=canary, session_id=sid, detail=detail)
     return {
         "callbacks": callbacks,
         "timeline": timeline,
@@ -877,7 +882,17 @@ def collect_c2_sessions(cfg: Config, sink: EventSink, c2_data: dict, beacons: li
         canary = rec.get("canary")
         start_epoch = parse_ts(rec.get("hs_t")) or parse_ts(rec.get("hello_ts"))
         end_epoch = parse_ts(rec.get("end"))
-        live = bool(end_epoch and end_epoch > now)
+        terminated_epoch = parse_ts(rec.get("terminated_at"))
+        unlimited = bool(rec.get("unlimited"))
+        if terminated_epoch is not None:
+            live = False
+            ended_epoch = terminated_epoch
+        elif unlimited:
+            live = bool(end_epoch and end_epoch > now)
+            ended_epoch = None if live else end_epoch
+        else:
+            live = bool(end_epoch and end_epoch > now)
+            ended_epoch = end_epoch
         src = norm_ip(rec.get("src"))
         results: list[dict] = []
         result_dir = os.path.join(base, "results", canary or "", sid)
@@ -918,10 +933,12 @@ def collect_c2_sessions(cfg: Config, sink: EventSink, c2_data: dict, beacons: li
             "scope": classify_ip(src, cfg.host),
             "user_agent": rec.get("ua"),
             "started_at": iso_from_epoch(start_epoch),
-            "ended_at": iso_from_epoch(end_epoch),
+            "ended_at": iso_from_epoch(ended_epoch),
             "live": live,
-            "status": "live" if live else "ended",
-            "duration_seconds": int(max(0, min(now, end_epoch or now) - start_epoch)) if start_epoch else 0,
+            "status": "terminated" if terminated_epoch is not None else ("live" if live else "ended"),
+            "unlimited": unlimited,
+            "terminated_at": iso_from_epoch(terminated_epoch),
+            "duration_seconds": int(max(0, min(now, ended_epoch or now) - start_epoch)) if start_epoch else 0,
             "token": rec.get("tok"),
             "pid": rec.get("pid"),
             "cmdline": rec.get("cmd"),

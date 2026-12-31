@@ -805,6 +805,18 @@ input {
   background: rgba(22, 37, 53, 0.88);
 }
 
+.btn-danger {
+  color: #fecdd3;
+  border-color: rgba(251, 113, 133, 0.32);
+  background: var(--red-soft);
+}
+
+.btn-danger:hover:not(:disabled) {
+  color: #ffe4e6;
+  border-color: rgba(251, 113, 133, 0.58);
+  background: rgba(251, 113, 133, 0.18);
+}
+
 .btn-sm {
   height: 34px;
   padding: 0 10px;

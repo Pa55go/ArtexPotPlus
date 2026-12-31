@@ -131,5 +131,24 @@ class ExecTests(unittest.TestCase):
         self.assertEqual(result["message"], "expired")
 
 
+class TerminateTests(unittest.TestCase):
+    def test_op_terminate_calls_cli_and_maps_errors(self):
+        sid = "a" * 32
+        with mock.patch.object(admin_control.c2ctl, "terminate",
+                               return_value={"ok": True, "sid": sid, "canary": "selftest-x",
+                                             "terminated_at": 123.0, "already": False}) as terminate:
+            result = admin_control.op_terminate({"sid": sid, "user": "admin"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["sid"], sid)
+        self.assertEqual(result["canary"], "selftest-x")
+        terminate.assert_called_once_with(sid, by="web:admin")
+
+        with mock.patch.object(admin_control.c2ctl, "terminate",
+                               return_value={"ok": False, "error": "session_not_found"}):
+            result = admin_control.op_terminate({"sid": sid})
+        self.assertEqual(result["error"], "session_not_found")
+        self.assertEqual(admin_control.op_terminate({"sid": "bad"})["error"], "invalid_request")
+
+
 if __name__ == "__main__":
     unittest.main()

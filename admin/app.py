@@ -390,6 +390,51 @@ class AdminHandler(BaseHTTPRequestHandler):
             "duration": reply.get("duration"),
         })
 
+    def _c2_terminate(self):
+        session = self._require_session()
+        if session is None:
+            return
+        if not self._require_same_origin():
+            return
+        config = self.server.config
+        if not config.control_token:
+            self._error(503, "control_unavailable", "web terminal is disabled")
+            return
+        try:
+            body = self._read_json(4096)
+        except ValueError as exc:
+            self._error(400, "invalid_request", str(exc))
+            return
+        sid = body.get("sid")
+        if not isinstance(sid, str) or not SID_RE.fullmatch(sid):
+            self._error(400, "invalid_request", "sid must be a 32-character C2 session id")
+            return
+        user = str(session.get("u") or config.username)
+        try:
+            reply = self._control_call({"op": "terminate", "sid": sid, "user": user}, timeout=15)
+        except ControlUnavailable as exc:
+            log.warning("control terminate unavailable: %s", exc)
+            self._error(503, "control_unavailable", str(exc))
+            return
+        if not reply.get("ok"):
+            code = str(reply.get("error") or "terminate_failed")
+            message = str(reply.get("message") or code)
+            status = {
+                "invalid_request": 400,
+                "session_not_found": 404,
+                "ambiguous_session": 409,
+                "session_unreadable": 409,
+                "state_unavailable": 503,
+                "unauthorized": 503,
+            }.get(code, 502)
+            self._json(status, {"error": code, "message": message})
+            return
+        log.info("web terminal session termination requested by %s for %s", user, reply.get("sid") or sid)
+        self._json(200, {
+            "ok": True, "sid": reply.get("sid") or sid, "canary": reply.get("canary"),
+            "terminated_at": reply.get("terminated_at"), "already": bool(reply.get("already")),
+        })
+
     def _shell_transcript(self, sid: str, download: bool):
         try:
             snapshot = self._snapshot()
@@ -581,6 +626,9 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/c2/exec":
             self._c2_exec()
+            return
+        if path == "/api/c2/terminate":
+            self._c2_terminate()
             return
         self._error(404, "not_found")
 

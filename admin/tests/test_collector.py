@@ -327,6 +327,38 @@ class CollectorFixture(unittest.TestCase):
         self.assertTrue(any(item.get("event") == "web_terminal" and item.get("command") == "id; uname -a"
                             for item in session["timeline"]))
 
+    def test_unlimited_and_terminated_sessions_have_correct_liveness(self):
+        v2 = self.root / "c2-state" / "c2" / "v2"
+        write_json(v2 / "sessions" / "s-unlimited.json", {
+            "canary": "selftest-abc123", "sid": "s-unlimited", "hs_t": self.now - 30,
+            "end": self.now + 600, "unlimited": True, "src": "8.8.8.8", "ua": "loader/1",
+        })
+        write_json(v2 / "sessions" / "s-terminated.json", {
+            "canary": "selftest-abc123", "sid": "s-terminated", "hs_t": self.now - 50,
+            "end": self.now - 5, "unlimited": True, "terminated_at": self.now - 5,
+            "terminated_by": "web:admin", "src": "8.8.8.8", "ua": "loader/1",
+        })
+        terminated = {"t": self.now - 5, "iso": iso(self.now - 5), "ev": "session_terminated",
+                      "authed": True, "sid": "s-terminated", "canary": "selftest-abc123",
+                      "by": "web:admin", "src": "8.8.8.8"}
+        with open(v2 / "timeline.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(terminated) + "\n")
+        snapshot = collector.collect(collector.Config(self.env))
+        sessions = {item["id"]: item for item in snapshot["sessions"]}
+        unlimited = sessions["s-unlimited"]
+        self.assertTrue(unlimited["live"])
+        self.assertTrue(unlimited["unlimited"])
+        self.assertEqual(unlimited["status"], "live")
+        self.assertIsNone(unlimited["ended_at"])
+        ended = sessions["s-terminated"]
+        self.assertFalse(ended["live"])
+        self.assertEqual(ended["status"], "terminated")
+        self.assertIsNotNone(ended["terminated_at"])
+        self.assertIsNotNone(ended["ended_at"])
+        event = next(item for item in snapshot["events"] if item["kind"] == "session_terminated")
+        self.assertEqual(event["detail"]["by"], "web:admin")
+        self.assertEqual(event["session_id"], "s-terminated")
+
     def test_missing_sources_produce_an_empty_but_valid_snapshot(self):
         env = dict(self.env)
         for key in ("ADMIN_C2_STATE", "ADMIN_BILLING_LOGS", "ADMIN_SHELL_LOGS", "ADMIN_HONEYPOT_LOGS", "ADMIN_DOCKER_CONTAINERS"):

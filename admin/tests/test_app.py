@@ -261,6 +261,9 @@ class TerminalAndTranscriptApiTests(ServerFixture):
             return {"ok": True, "sid": payload["sid"], "canary": "selftest-terminal", "id": "web-1",
                     "cwd": "/tmp", "output": "uid=0(root)\n", "rc": 0, "timed_out": False,
                     "truncated": False, "duration": 0.2}
+        if payload.get("op") == "terminate":
+            return {"ok": True, "sid": payload["sid"], "canary": "selftest-terminal",
+                    "terminated_at": time.time(), "already": False}
         return {"ok": False, "error": "unknown_op"}
 
     def _post_exec(self, body, cookie, origin=None):
@@ -344,6 +347,38 @@ class TerminalAndTranscriptApiTests(ServerFixture):
                 self.assertEqual(json.loads(raw)["error"], expected_error)
                 if expected_status == 429:
                     self.assertEqual(headers.get("retry-after"), "2")
+
+    def test_c2_terminate_requires_auth_origin_and_calls_control(self):
+        sid = "a" * 32
+        body = {"sid": sid}
+        origin = "http://127.0.0.1:%d" % self.port
+        status, _, _ = self.request("POST", "/api/c2/terminate", body, {"Origin": origin})
+        self.assertEqual(status, 401)
+        _, _, _, cookie = self.login()
+        status, _, raw = self.request("POST", "/api/c2/terminate", body, {"Cookie": cookie})
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"], "cross_origin_forbidden")
+        with mock.patch.object(app, "control_request", side_effect=self._fake_control):
+            status, _, raw = self.request("POST", "/api/c2/terminate", body,
+                                          {"Cookie": cookie, "Origin": origin})
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["sid"], sid)
+        call = self.control_calls[-1]
+        self.assertEqual(call["payload"]["op"], "terminate")
+        self.assertEqual(call["payload"]["sid"], sid)
+        self.assertEqual(call["payload"]["user"], "admin")
+        with mock.patch.object(app, "control_request", side_effect=self._fake_control):
+            status, _, raw = self.request("POST", "/api/c2/terminate", {"sid": "short"},
+                                          {"Cookie": cookie, "Origin": origin})
+        self.assertEqual(status, 400)
+        with mock.patch.object(app, "control_request",
+                               return_value={"ok": False, "error": "session_not_found", "message": "missing"}):
+            status, _, raw = self.request("POST", "/api/c2/terminate", body,
+                                          {"Cookie": cookie, "Origin": origin})
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(raw)["error"], "session_not_found")
 
     def test_shell_transcript_endpoint_serves_complete_log(self):
         sid = "20261231-120000-abcd"
