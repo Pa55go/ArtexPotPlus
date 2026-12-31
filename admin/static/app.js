@@ -1012,6 +1012,8 @@
       run.disabled = term.busy || !live;
       run.textContent = term.busy ? '执行中…' : '执行';
     }
+    const terminate = $('[data-testid="terminal-terminate"]');
+    if (terminate) terminate.hidden = !live;
     const status = $('#terminal-status');
     if (status) status.innerHTML = terminalStatusHtml(session, term);
   }
