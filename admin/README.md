@@ -156,8 +156,10 @@ state.
   This is a line/command terminal, not a PTY/SSH session; full-screen interactive
   programs are not supported.
 - The terminal only works for a session that is still live. C2 restarts drop
-  sessions, so the session list and the terminal availability are naturally
-  short-lived.
+  sessions, and a session that has only a future planned end timestamp but no
+  recent implant handshake/poll activity is rejected as `session_inactive`.
+  Terminal availability is therefore tied to recent implant activity, not just
+  the timestamp in the session file.
 
 Leave `ADMIN_CONTROL_TOKEN` empty to disable the terminal. A token change requires
 recreating both `c2` and `admin`.
@@ -234,6 +236,9 @@ docker compose --profile admin exec c2 c2ctl prove <canary> --wait 900
 - **Terminal button missing or "session ended"**: only live C2 sessions can
   execute commands. A session ends after the loader's configured lifetime
   (`C2_SESSION_LIFE`, default 1800 s) or when the target process dies.
+- **Terminal reports `session_inactive`**: the session has no recent implant
+  handshake/poll, usually because C2 restarted and lost the in-memory session
+  keys. Wait for a new handshake; old session records cannot be driven.
 - **Complete Shell log not available**: the collector exports the transcript
   copy on its next cycle (default 3 s). Confirm the session has a transcript and
   check that `admin-data` contains `shell-transcripts/<id>.log`.
