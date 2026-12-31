@@ -88,7 +88,8 @@ def M(t, e=''):
         pass
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     t0 = time.time()
-    signal.alarm(__LIFE__ + 60)
+    if __LIFE__ > 0:
+        signal.alarm(__LIFE__ + 60)
 
     def at(x, s=0, n=1):
         q = (1 << 1950) // x
@@ -146,7 +147,7 @@ def M(t, e=''):
     G = {'__name__': '__imp__'}
     exec(compile(p, '<imp>', 'exec'), G)
     G['R'](dict(c=c, t=t, K=H(b'k' + k + m + b).digest(), sid=H(b'sid' + A + B + m).digest()[:16], u=u, Q=Q, W=W, O=O,
-                end=t0 + __LIFE__, lk=lk, t0=t0))
+                end=((t0 + __LIFE__) if __LIFE__ > 0 else 0), lk=lk, t0=t0))
     os._exit(0)
 
 
