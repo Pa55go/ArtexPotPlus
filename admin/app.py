@@ -12,6 +12,8 @@ import hmac
 import json
 import logging
 import os
+import re
+import socket
 import ssl
 import sys
 import time
@@ -23,6 +25,56 @@ import auth
 
 CONSOLE_VERSION = "1.0.0"
 log = logging.getLogger("artexpot.admin")
+MAX_CONTROL_RESPONSE = 2 * 1024 * 1024
+MAX_TERMINAL_COMMAND = 8192
+MAX_TERMINAL_CWD = 1024
+MAX_TERMINAL_TIMEOUT = 120
+SID_RE = re.compile(r"[0-9a-f]{32}")
+SHELL_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+SHELL_TRANSCRIPT_RE = re.compile(r"shell-transcripts/[A-Za-z0-9_.-]{1,160}\.log")
+
+
+class ControlUnavailable(RuntimeError):
+    """The privileged admin-control Unix socket could not be reached."""
+
+
+def control_request(socket_path: str, token: str, payload: dict, timeout: float) -> dict:
+    """Send one newline-delimited JSON request over the shared Unix socket."""
+    if not socket_path or not token:
+        raise ControlUnavailable("terminal control is not configured")
+    family = getattr(socket, "AF_UNIX", None)
+    if family is None:
+        raise ControlUnavailable("Unix-domain sockets are not available on this platform")
+    request = dict(payload)
+    request["token"] = token
+    encoded = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as client:
+            client.settimeout(timeout)
+            client.connect(socket_path)
+            client.sendall(encoded)
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = client.recv(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > MAX_CONTROL_RESPONSE:
+                    raise ControlUnavailable("control response is too large")
+                if b"\n" in chunk:
+                    break
+    except (OSError, TimeoutError) as exc:
+        raise ControlUnavailable("terminal control socket unavailable: %s" % exc) from exc
+    raw = b"".join(chunks).split(b"\n", 1)[0]
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ControlUnavailable("terminal control returned invalid JSON") from exc
+    if not isinstance(value, dict):
+        raise ControlUnavailable("terminal control returned an invalid response")
+    return value
 
 MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -67,6 +119,8 @@ class Config:
         self.login_lockout = max(10, int(env.get("ADMIN_LOGIN_LOCKOUT", "300")))
         self.login_global_max = max(10, int(env.get("ADMIN_LOGIN_GLOBAL_MAX", "100")))
         self.login_global_window = max(60, int(env.get("ADMIN_LOGIN_GLOBAL_WINDOW", "900")))
+        self.control_socket = env.get("ADMIN_CONTROL_SOCKET", "/run/admin-control/control.sock")
+        self.control_token = (env.get("ADMIN_CONTROL_TOKEN") or "").strip()
         self.max_login_body = 4096
 
     def validate(self) -> None:
@@ -76,6 +130,8 @@ class Config:
             raise ValueError("ADMIN_PASSWORD_HASH is required")
         if len(self.session_secret) < 32:
             raise ValueError("ADMIN_SESSION_SECRET must be at least 32 characters")
+        if self.control_token and len(self.control_token) < 32:
+            raise ValueError("ADMIN_CONTROL_TOKEN must be at least 32 characters")
         if self.tls:
             for label, path in (("ADMIN_CERT", self.cert), ("ADMIN_KEY", self.key)):
                 if not os.path.isfile(path):
@@ -203,6 +259,167 @@ class AdminHandler(BaseHTTPRequestHandler):
             return None
         return session
 
+    def _require_same_origin(self):
+        """Reject state-changing requests that do not originate from this console."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        scheme = "https" if self.server.config.tls else "http"
+        expected = "%s://%s" % (scheme, host)
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if not origin:
+            referer = (self.headers.get("Referer") or "").strip()
+            parts = urllib.parse.urlsplit(referer)
+            if parts.scheme and parts.netloc:
+                origin = ("%s://%s" % (parts.scheme, parts.netloc)).lower()
+        if not host or not origin or not hmac.compare_digest(origin, expected):
+            self._error(403, "cross_origin_forbidden")
+            return False
+        return True
+
+    def _control_call(self, payload: dict, timeout: float) -> dict:
+        config = self.server.config
+        if not config.control_token:
+            raise ControlUnavailable("terminal control is disabled")
+        return control_request(config.control_socket, config.control_token, payload, timeout)
+
+    def _control_sessions(self):
+        config = self.server.config
+        if not config.control_token:
+            self._json(200, {"enabled": False, "sessions": [], "message": "ADMIN_CONTROL_TOKEN is not configured"})
+            return
+        try:
+            reply = self._control_call({"op": "sessions"}, timeout=10)
+        except ControlUnavailable as exc:
+            log.warning("control sessions unavailable: %s", exc)
+            self._error(503, "control_unavailable", str(exc))
+            return
+        if not reply.get("ok"):
+            self._error(503, "control_unavailable", str(reply.get("message") or reply.get("error") or "control error"))
+            return
+        snapshot_sessions: dict[str, dict] = {}
+        try:
+            snapshot = self._snapshot()
+            snapshot_sessions = {item.get("id"): item for item in snapshot.get("sessions", []) if isinstance(item, dict)}
+        except (FileNotFoundError, RuntimeError):
+            pass
+        sessions = []
+        for item in reply.get("sessions") or []:
+            if not isinstance(item, dict):
+                continue
+            known = snapshot_sessions.get(item.get("sid")) or {}
+            node = None
+            for event in known.get("timeline") or []:
+                if event.get("event") == "implant_hi" and event.get("node"):
+                    node = event.get("node")
+            enriched = dict(item)
+            enriched["node"] = node
+            enriched["scope"] = known.get("scope")
+            enriched["cmdline"] = known.get("cmdline") or item.get("cmdline")
+            enriched["chain"] = known.get("chain")
+            sessions.append(enriched)
+        self._json(200, {"enabled": True, "sessions": sessions, "now": reply.get("now")})
+
+    def _c2_exec(self):
+        session = self._require_session()
+        if session is None:
+            return
+        if not self._require_same_origin():
+            return
+        config = self.server.config
+        if not config.control_token:
+            self._error(503, "control_unavailable", "web terminal is disabled")
+            return
+        try:
+            body = self._read_json(16384)
+        except ValueError as exc:
+            self._error(400, "invalid_request", str(exc))
+            return
+        sid = body.get("sid")
+        command = body.get("command")
+        cwd = body.get("cwd") or ""
+        timeout = body.get("timeout", 30)
+        if not isinstance(sid, str) or not SID_RE.fullmatch(sid):
+            self._error(400, "invalid_request", "sid must be a 32-character C2 session id")
+            return
+        if not isinstance(command, str) or not command.strip():
+            self._error(400, "invalid_request", "command is required")
+            return
+        if "\x00" in command or len(command.encode("utf-8")) > MAX_TERMINAL_COMMAND:
+            self._error(400, "invalid_request", "command is empty, contains a NUL byte, or is too long")
+            return
+        if (not isinstance(cwd, str) or "\x00" in cwd or "\n" in cwd
+                or len(cwd.encode("utf-8")) > MAX_TERMINAL_CWD or (cwd and not cwd.startswith("/"))):
+            self._error(400, "invalid_request", "cwd must be an absolute path and at most %d bytes" % MAX_TERMINAL_CWD)
+            return
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= MAX_TERMINAL_TIMEOUT:
+            self._error(400, "invalid_request", "timeout must be an integer between 1 and %d" % MAX_TERMINAL_TIMEOUT)
+            return
+        user = str(session.get("u") or config.username)
+        try:
+            reply = self._control_call({
+                "op": "exec", "sid": sid, "command": command, "cwd": cwd, "timeout": timeout, "user": user,
+            }, timeout=timeout + 25)
+        except ControlUnavailable as exc:
+            log.warning("control exec unavailable: %s", exc)
+            self._error(503, "control_unavailable", str(exc))
+            return
+        if not reply.get("ok"):
+            code = str(reply.get("error") or "control_error")
+            message = str(reply.get("message") or code)
+            status = {
+                "invalid_request": 400,
+                "session_not_found": 409,
+                "session_ended": 409,
+                "session_ending": 409,
+                "busy": 429,
+                "timeout": 504,
+                "task_rejected": 502,
+                "task_failed": 502,
+                "state_unavailable": 503,
+                "unauthorized": 503,
+            }.get(code, 502)
+            extra = {"Retry-After": "2"} if status == 429 else None
+            self._json(status, {"error": code, "message": message}, extra=extra)
+            return
+        log.info("web terminal command queued by %s for session %s (task %s, %d command bytes)",
+                 user, sid, reply.get("id"), len(command.encode("utf-8")))
+        self._json(200, {
+            "ok": True, "sid": reply.get("sid"), "canary": reply.get("canary"), "id": reply.get("id"),
+            "output": reply.get("output") or "", "cwd": reply.get("cwd") or cwd, "rc": reply.get("rc"),
+            "timed_out": bool(reply.get("timed_out")), "truncated": bool(reply.get("truncated")),
+            "duration": reply.get("duration"),
+        })
+
+    def _shell_transcript(self, sid: str, download: bool):
+        try:
+            snapshot = self._snapshot()
+        except FileNotFoundError:
+            self._error(503, "collector_unavailable")
+            return
+        except RuntimeError:
+            self._error(503, "snapshot_unreadable")
+            return
+        shell = next((item for item in snapshot.get("shell_sessions") or []
+                      if isinstance(item, dict) and item.get("id") == sid), None)
+        relative = shell.get("transcript_file") if shell else None
+        if not shell or not isinstance(relative, str) or not SHELL_TRANSCRIPT_RE.fullmatch(relative):
+            self._error(404, "transcript_not_found")
+            return
+        root = os.path.realpath(os.path.join(self.server.config.data_dir, "shell-transcripts"))
+        candidate = os.path.realpath(os.path.join(self.server.config.data_dir, relative))
+        if not candidate.startswith(root + os.sep) or not os.path.isfile(candidate):
+            self._error(404, "transcript_not_found")
+            return
+        try:
+            with open(candidate, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            self._error(404, "transcript_not_found")
+            return
+        headers = None
+        if download:
+            headers = {"Content-Disposition": 'attachment; filename="%s.log"' % sid}
+        self._respond(200, data, content_type="text/plain; charset=utf-8", cache="no-store", extra=headers)
+
     def _read_json(self, max_bytes: int):
         content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if content_type != "application/json":
@@ -316,6 +533,22 @@ class AdminHandler(BaseHTTPRequestHandler):
                     return
                 self._json(200, snapshot)
                 return
+            if path == "/api/c2/sessions":
+                if self._require_session() is None:
+                    return
+                self._control_sessions()
+                return
+            transcript_match = re.fullmatch(r"/api/shell-sessions/([^/]+)/transcript", path)
+            if transcript_match:
+                if self._require_session() is None:
+                    return
+                sid = urllib.parse.unquote(transcript_match.group(1))
+                if not SHELL_ID_RE.fullmatch(sid):
+                    self._error(404, "transcript_not_found")
+                    return
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                self._shell_transcript(sid, "1" in query.get("download", []))
+                return
             if path in ("/", "/login"):
                 self._serve_file(os.path.join(self.server.config.static_dir, "index.html"))
                 return
@@ -344,6 +577,9 @@ class AdminHandler(BaseHTTPRequestHandler):
         if path == "/api/logout":
             secure = self.server.config.tls
             self._json(200, {"ok": True}, extra={"Set-Cookie": auth.clear_cookie(secure=secure)})
+            return
+        if path == "/api/c2/exec":
+            self._c2_exec()
             return
         self._error(404, "not_found")
 

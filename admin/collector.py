@@ -28,6 +28,8 @@ PER_LOG_LIMIT = 400
 BEACON_LIMIT = 1000
 MAX_OUTPUT = 20000
 MAX_TRANSCRIPT = 20000
+SHELL_TRANSCRIPT_DIR = "shell-transcripts"
+_SHELL_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
@@ -298,6 +300,38 @@ def json_files(directory: str, pattern: str = "*.json") -> list[str]:
         return sorted(glob.glob(os.path.join(directory, pattern)))
     except OSError:
         return []
+
+
+def shell_transcript_filename(sid: str) -> str:
+    """Return a safe on-disk name for a listener session transcript."""
+    safe = sid if _SHELL_ID_RE.fullmatch(sid) else "sha1-" + hashlib.sha1(sid.encode("utf-8")).hexdigest()
+    return safe + ".log"
+
+
+def export_shell_transcript(out_dir: str, sid: str, data: bytes) -> str | None:
+    """Copy a complete listener transcript into admin-data for lazy web viewing."""
+    name = shell_transcript_filename(sid)
+    relative = SHELL_TRANSCRIPT_DIR + "/" + name
+    directory = os.path.join(out_dir, SHELL_TRANSCRIPT_DIR)
+    target = os.path.join(directory, name)
+    try:
+        os.makedirs(directory, exist_ok=True)
+        try:
+            if os.path.getsize(target) == len(data):
+                return relative
+        except OSError:
+            pass
+        temp = target + ".%d.tmp" % os.getpid()
+        with open(temp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp, 0o644)
+        os.replace(temp, target)
+        return relative
+    except OSError as exc:
+        log.warning("could not export shell transcript %s: %s", sid, exc)
+        return None
 
 
 class Config:
@@ -696,6 +730,12 @@ def collect_c2(cfg: Config, sink: EventSink) -> dict:
             sink.add(kind="c2_unauth", source="c2", ts=ts, severity="info",
                      summary="C2 未认证请求 · %s" % UNAUTH_LABELS.get(why, why), src=src,
                      method=rec.get("method"), ua=ua, canary=canary, session_id=sid, detail=detail)
+        elif kind == "web_terminal":
+            detail = {k: rec.get(k) for k in ("id", "sid", "canary", "by", "user", "command", "authed")
+                      if rec.get(k) is not None}
+            sink.add(kind="web_terminal", source="c2", ts=ts, severity="high",
+                     summary="Web 终端命令 · %s" % (rec.get("id") or "?"), src=None, method=None,
+                     ua=None, canary=canary, session_id=sid, detail=detail)
     return {
         "callbacks": callbacks,
         "timeline": timeline,
@@ -733,14 +773,19 @@ def collect_shell(cfg: Config, sink: EventSink) -> list[dict]:
             candidate = None
         transcript = ""
         transcript_truncated = False
+        transcript_bytes = 0
+        transcript_file = None
         if candidate:
             try:
                 with open(candidate, "rb") as handle:
-                    data = handle.read(MAX_TRANSCRIPT + 1)
-                transcript_truncated = len(data) > MAX_TRANSCRIPT
-                transcript = data[:MAX_TRANSCRIPT].decode("utf-8", "replace")
+                    data = handle.read()
             except OSError:
-                transcript = ""
+                data = None
+            if data is not None:
+                transcript_bytes = len(data)
+                transcript = data[:MAX_TRANSCRIPT].decode("utf-8", "replace")
+                transcript_truncated = len(data) > MAX_TRANSCRIPT
+                transcript_file = export_shell_transcript(cfg.out_dir, sid, data)
         started = rec.get("start") or rec.get("ts")
         item = {
             "id": sid,
@@ -756,6 +801,9 @@ def collect_shell(cfg: Config, sink: EventSink) -> list[dict]:
             "script_sha256": rec.get("script_sha256"),
             "transcript": transcript,
             "transcript_truncated": transcript_truncated,
+            "transcript_bytes": transcript_bytes,
+            "transcript_file": transcript_file,
+            "transcript_available": bool(transcript_file),
             "reason": rec.get("reason"),
         }
         sessions.append(item)
@@ -857,7 +905,8 @@ def collect_c2_sessions(cfg: Config, sink: EventSink, c2_data: dict, beacons: li
                 continue
             compact = {"event": event.get("ev"), "ts": iso_from_epoch(event.get("t")) or event.get("iso")}
             for key in ("why", "id", "rc", "dt", "out_bytes", "bytes", "q", "m", "authed", "pid", "ppid",
-                        "uid", "py", "node", "rel", "hs_dt", "polls", "up", "bad", "uni", "err"):
+                        "uid", "py", "node", "rel", "hs_dt", "polls", "up", "bad", "uni", "err",
+                        "by", "user", "command"):
                 if event.get(key) is not None:
                     compact[key] = event.get(key)
             timeline_for_sid.append(compact)

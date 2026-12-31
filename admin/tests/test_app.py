@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -41,6 +42,7 @@ class ServerFixture(unittest.TestCase):
             "ADMIN_LOGIN_MAX_FAILURES": "5",
             "ADMIN_LOGIN_LOCKOUT": "300",
         }
+        self.before_start()
         self.write_snapshot()
         self.server = None
         self.thread = None
@@ -50,7 +52,10 @@ class ServerFixture(unittest.TestCase):
         self._stop_server()
         self.tmp.cleanup()
 
-    def write_snapshot(self, generated_epoch: float | None = None):
+    def before_start(self):
+        pass
+
+    def write_snapshot(self, generated_epoch: float | None = None, **overrides):
         snapshot = {
             "version": 1,
             "generated_at": "2026-12-30T10:00:00Z",
@@ -67,6 +72,7 @@ class ServerFixture(unittest.TestCase):
             "evidence": [],
             "collector": {"last_success_at": "2026-12-30T10:00:00Z"},
         }
+        snapshot.update(overrides)
         (self.data / "snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
 
     def _start_server(self):
@@ -190,6 +196,17 @@ class ApiTests(ServerFixture):
         self.assertIn("Max-Age=0", headers["set-cookie"])
         self.assertTrue(json.loads(raw)["ok"])
 
+    def test_c2_control_is_disabled_without_token(self):
+        _, _, _, cookie = self.login()
+        status, _, raw = self.request("GET", "/api/c2/sessions", headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(raw)["enabled"])
+        status, _, raw = self.request("POST", "/api/c2/exec",
+                                      {"sid": "a" * 32, "command": "id"},
+                                      {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port})
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(raw)["error"], "control_unavailable")
+
     def test_unsupported_method(self):
         status, _, raw = self.request("DELETE", "/api/snapshot")
         self.assertEqual(status, 405)
@@ -205,6 +222,9 @@ class ConfigAndLimiterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.Config({"ADMIN_SESSION_SECRET": "x" * 64, "ADMIN_PASSWORD_HASH": "h", "ADMIN_TLS": "on",
                         "ADMIN_CERT": "/no/such/cert", "ADMIN_KEY": "/no/such/key"}).validate()
+        with self.assertRaises(ValueError):
+            app.Config({"ADMIN_SESSION_SECRET": "x" * 64, "ADMIN_PASSWORD_HASH": "h", "ADMIN_TLS": "off",
+                        "ADMIN_CONTROL_TOKEN": "too-short"}).validate()
 
     def test_limiter_lockout_and_reset(self):
         limiter = app.LoginLimiter(max_failures=3, lockout=60, global_max=100, global_window=900)
@@ -221,6 +241,149 @@ class ConfigAndLimiterTests(unittest.TestCase):
             limiter.fail("198.18.0.%d" % (index + 1), now=2000 + index)
         self.assertGreater(limiter.retry_after("203.0.113.5", now=2002), 0)
         self.assertEqual(limiter.retry_after("203.0.113.5", now=2903), 0)
+
+
+class TerminalAndTranscriptApiTests(ServerFixture):
+    def before_start(self):
+        self.env["ADMIN_CONTROL_TOKEN"] = "control-token-" + "x" * 48
+        self.env["ADMIN_CONTROL_SOCKET"] = "/run/fake-control/control.sock"
+        self.control_calls = []
+
+    def _fake_control(self, socket_path, token, payload, timeout):
+        self.control_calls.append({"socket": socket_path, "token": token, "payload": dict(payload), "timeout": timeout})
+        if payload.get("op") == "sessions":
+            return {"ok": True, "now": time.time(), "sessions": [{
+                "sid": "a" * 32, "canary": "selftest-terminal", "src": "203.0.113.8", "user_agent": "agent/1",
+                "started_at": time.time() - 30, "ends_at": time.time() + 900, "token": "tok", "pid": 42,
+                "cmdline": "python3 -IB -", "remaining": 900,
+            }]}
+        if payload.get("op") == "exec":
+            return {"ok": True, "sid": payload["sid"], "canary": "selftest-terminal", "id": "web-1",
+                    "cwd": "/tmp", "output": "uid=0(root)\n", "rc": 0, "timed_out": False,
+                    "truncated": False, "duration": 0.2}
+        return {"ok": False, "error": "unknown_op"}
+
+    def _post_exec(self, body, cookie, origin=None):
+        headers = {"Cookie": cookie}
+        if origin is not None:
+            headers["Origin"] = origin
+        return self.request("POST", "/api/c2/exec", body, headers)
+
+    def test_c2_sessions_merges_snapshot_metadata(self):
+        sid = "a" * 32
+        self.write_snapshot(sessions=[{
+            "id": sid, "canary": "selftest-terminal", "live": True, "scope": "external",
+            "cmdline": "python3 -IB -", "chain": "bash <- sh",
+            "timeline": [{"event": "implant_hi", "node": "agent-node"}],
+        }])
+        status, _, raw = self.request("GET", "/api/c2/sessions")
+        self.assertEqual(status, 401)
+        _, _, _, cookie = self.login()
+        with mock.patch.object(app, "control_request", side_effect=self._fake_control):
+            status, _, raw = self.request("GET", "/api/c2/sessions", headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertTrue(data["enabled"])
+        self.assertEqual(data["sessions"][0]["sid"], sid)
+        self.assertEqual(data["sessions"][0]["node"], "agent-node")
+        self.assertEqual(data["sessions"][0]["chain"], "bash <- sh")
+        call = self.control_calls[-1]
+        self.assertEqual(call["payload"]["op"], "sessions")
+        self.assertEqual(call["socket"], "/run/fake-control/control.sock")
+        self.assertEqual(call["token"], self.env["ADMIN_CONTROL_TOKEN"])
+
+    def test_c2_exec_requires_auth_same_origin_and_valid_input(self):
+        body = {"sid": "a" * 32, "command": "id; pwd", "cwd": "/tmp", "timeout": 10}
+        status, _, raw = self.request("POST", "/api/c2/exec", body, {"Origin": "http://127.0.0.1:%d" % self.port})
+        self.assertEqual(status, 401)
+        _, _, _, cookie = self.login()
+        status, _, raw = self._post_exec(body, cookie)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"], "cross_origin_forbidden")
+        status, _, raw = self._post_exec(body, cookie, origin="http://evil.example")
+        self.assertEqual(status, 403)
+        with mock.patch.object(app, "control_request", side_effect=self._fake_control):
+            status, _, raw = self._post_exec(body, cookie, origin="http://127.0.0.1:%d" % self.port)
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertEqual(data["output"], "uid=0(root)\n")
+        self.assertEqual(data["cwd"], "/tmp")
+        self.assertEqual(data["rc"], 0)
+        call = self.control_calls[-1]
+        self.assertEqual(call["payload"]["op"], "exec")
+        self.assertEqual(call["payload"]["sid"], "a" * 32)
+        self.assertEqual(call["payload"]["command"], "id; pwd")
+        self.assertEqual(call["payload"]["user"], "admin")
+        self.assertEqual(call["timeout"], 35)
+        for invalid in ({"sid": "short", "command": "id"},
+                        {"sid": "a" * 32, "command": ""},
+                        {"sid": "a" * 32, "command": "id\x00"},
+                        {"sid": "a" * 32, "command": "id", "cwd": "relative"},
+                        {"sid": "a" * 32, "command": "id", "timeout": 0},
+                        {"sid": "a" * 32, "command": "id", "timeout": True}):
+            with mock.patch.object(app, "control_request", side_effect=self._fake_control):
+                status, _, raw = self._post_exec(invalid, cookie, origin="http://127.0.0.1:%d" % self.port)
+            self.assertEqual(status, 400, (invalid, raw))
+
+    def test_c2_exec_maps_live_session_errors(self):
+        _, _, _, cookie = self.login()
+        origin = "http://127.0.0.1:%d" % self.port
+        body = {"sid": "a" * 32, "command": "id"}
+        responses = [
+            ({"ok": False, "error": "session_ended", "message": "ended"}, 409, "session_ended"),
+            ({"ok": False, "error": "busy", "message": "busy"}, 429, "busy"),
+            ({"ok": False, "error": "timeout", "message": "no result"}, 504, "timeout"),
+            ({"ok": False, "error": "task_rejected", "message": "expired"}, 502, "task_rejected"),
+        ]
+        for reply, expected_status, expected_error in responses:
+            with self.subTest(error=expected_error):
+                with mock.patch.object(app, "control_request", return_value=reply):
+                    status, headers, raw = self._post_exec(body, cookie, origin=origin)
+                self.assertEqual(status, expected_status)
+                self.assertEqual(json.loads(raw)["error"], expected_error)
+                if expected_status == 429:
+                    self.assertEqual(headers.get("retry-after"), "2")
+
+    def test_shell_transcript_endpoint_serves_complete_log(self):
+        sid = "20261231-120000-abcd"
+        folder = self.data / "shell-transcripts"
+        folder.mkdir()
+        full = ("line %05d: uid=0(root)\n" % 1 + "x" * 24000 + "\nEND-OF-SHELL-LOG\n").encode("utf-8")
+        (folder / (sid + ".log")).write_bytes(full)
+        self.write_snapshot(shell_sessions=[{
+            "id": sid, "peer": "203.0.113.9", "state": "auto-ran", "transcript": "line 00001: uid=0(root)\n",
+            "transcript_truncated": True, "transcript_bytes": len(full),
+            "transcript_file": "shell-transcripts/" + sid + ".log", "transcript_available": True,
+        }])
+        path = "/api/shell-sessions/%s/transcript" % sid
+        status, _, _ = self.request("GET", path)
+        self.assertEqual(status, 401)
+        _, _, _, cookie = self.login()
+        status, headers, raw = self.request("GET", path, headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(raw, full)
+        self.assertTrue(headers["content-type"].startswith("text/plain"))
+        self.assertEqual(headers["cache-control"], "no-store")
+        status, headers, raw = self.request("GET", path + "?download=1", headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertIn("attachment", headers.get("content-disposition", ""))
+        self.assertEqual(raw, full)
+
+    def test_shell_transcript_rejects_traversal_and_unknown_ids(self):
+        _, _, _, cookie = self.login()
+        for path in ("/api/shell-sessions/unknown/transcript",
+                     "/api/shell-sessions/..%2F..%2Fsnapshot.json/transcript",
+                     "/api/shell-sessions/20261231-120000-abcd/transcript"):
+            status, _, raw = self.request("GET", path, headers={"Cookie": cookie})
+            self.assertEqual(status, 404, path)
+            self.assertEqual(json.loads(raw)["error"], "transcript_not_found")
+        self.write_snapshot(shell_sessions=[{
+            "id": "20261231-120000-abcd", "transcript_bytes": 10, "transcript_available": True,
+            "transcript_file": "../snapshot.json",
+        }])
+        status, _, _ = self.request("GET", "/api/shell-sessions/20261231-120000-abcd/transcript",
+                                    headers={"Cookie": cookie})
+        self.assertEqual(status, 404)
 
 
 if __name__ == "__main__":

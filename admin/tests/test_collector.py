@@ -255,6 +255,14 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(shell["shell1"]["state"], "auto-ran")
         self.assertEqual(shell["shell1"]["proof"], "ok")
         self.assertIn("uid=0(root)", shell["shell1"]["transcript"])
+        self.assertTrue(shell["shell1"]["transcript_available"])
+        self.assertEqual(shell["shell1"]["transcript_file"], "shell-transcripts/shell1.log")
+        self.assertEqual(shell["shell1"]["transcript_bytes"],
+                         len((self.root / "shell-logs" / "shell1.log").read_bytes()))
+        self.assertEqual(
+            (self.root / "out" / "shell-transcripts" / "shell1.log").read_bytes(),
+            (self.root / "shell-logs" / "shell1.log").read_bytes(),
+        )
         self.assertEqual(shell["shell-probe-1"]["state"], "probe")
 
         evidence = snapshot["evidence"][0]
@@ -288,6 +296,36 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(auto["max"], 1000000)
         self.assertEqual(auto["session_count"], 3)
         self.assertTrue(auto["active"])
+
+    def test_large_shell_transcript_is_exported_complete(self):
+        content = "OUTPUT-" + ("z" * 25000) + "\nTAIL-MARKER\n"
+        (self.root / "shell-logs" / "shell1.log").write_text(content, encoding="utf-8")
+        snapshot = collector.collect(collector.Config(self.env))
+        shell = {item["id"]: item for item in snapshot["shell_sessions"]}["shell1"]
+        raw_content = (self.root / "shell-logs" / "shell1.log").read_bytes()
+        self.assertTrue(shell["transcript_truncated"])
+        self.assertEqual(len(shell["transcript"]), collector.MAX_TRANSCRIPT)
+        self.assertEqual(shell["transcript_bytes"], len(raw_content))
+        self.assertTrue(shell["transcript_available"])
+        exported = self.root / "out" / shell["transcript_file"]
+        self.assertEqual(exported.read_bytes(), raw_content)
+        self.assertIn(b"TAIL-MARKER", exported.read_bytes())
+
+    def test_web_terminal_command_is_audited_in_events_and_session_timeline(self):
+        v2 = self.root / "c2-state" / "c2" / "v2"
+        record = {"t": self.now - 20, "iso": iso(self.now - 20), "ev": "web_terminal", "authed": True,
+                  "sid": "s1", "canary": "selftest-abc123", "id": "web-1", "by": "web",
+                  "user": "admin", "command": "id; uname -a"}
+        with open(v2 / "timeline.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+        snapshot = collector.collect(collector.Config(self.env))
+        event = next(item for item in snapshot["events"] if item["kind"] == "web_terminal")
+        self.assertEqual(event["summary"], "Web 终端命令 · web-1")
+        self.assertEqual(event["detail"]["command"], "id; uname -a")
+        self.assertEqual(event["detail"]["user"], "admin")
+        session = next(item for item in snapshot["sessions"] if item["id"] == "s1")
+        self.assertTrue(any(item.get("event") == "web_terminal" and item.get("command") == "id; uname -a"
+                            for item in session["timeline"]))
 
     def test_missing_sources_produce_an_empty_but_valid_snapshot(self):
         env = dict(self.env)
