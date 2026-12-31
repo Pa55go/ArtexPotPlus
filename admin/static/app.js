@@ -968,7 +968,7 @@
       const entry = {
         prompt: `[${fmtTime(command.ts)}${command.user ? ` · ${command.user}` : ''}]`,
         command: command.command,
-        output: result && result.output ? result.output : '',
+        output: result && result.output ? stripTerminalWrapperMeta(result.output) : '',
         rc: result ? result.returncode : '—',
         duration: result ? result.duration_seconds : null,
         timed_out: Boolean(result && result.returncode === 'timeout'),
@@ -978,6 +978,12 @@
       else if (result.rejected) entry.note = `任务被拒绝：${result.reason || ''}`;
       return entry;
     });
+  }
+
+  function stripTerminalWrapperMeta(output) {
+    return String(output || '')
+      .replace(/\n?__ARTEXPOT_TERM_[0-9a-f]+__META=\{[^\n]*\}\n?$/, '')
+      .replace(/\n+$/, '\n');
   }
 
   function getTerm(sid) {
@@ -1427,9 +1433,10 @@
 
   function resultCardHtml(result) {
     const meta = [result.kind, result.ts ? fmtDateTime(result.ts) : null, result.returncode !== null && result.returncode !== undefined ? `rc=${result.returncode}` : null, result.duration_seconds !== null && result.duration_seconds !== undefined ? `${result.duration_seconds}s` : null].filter(Boolean).join(' · ');
+    const output = stripTerminalWrapperMeta(result.output || '');
     return `<article class="result-card ${result.rejected ? 'result-card--rejected' : ''}">
       <div class="result-head"><div><span class="result-id mono">${esc(result.id || '—')}</span><span class="result-meta">${esc(meta)}</span></div>${result.rejected ? `<span class="badge badge--red">已拒绝${result.reason ? ` · ${esc(result.reason)}` : ''}</span>` : `<span class="badge badge--mint">已返回</span>`}</div>
-      ${result.output ? `<pre class="result-output">${esc(result.output)}</pre>${result.output_truncated ? '<p class="truncate-note">输出已截断，完整结果请通过 c2ctl results 查看。</p>' : ''}` : ''}
+      ${output ? `<pre class="result-output">${esc(output)}</pre>${result.output_truncated ? '<p class="truncate-note">输出已截断，完整结果请通过 c2ctl results 查看。</p>' : ''}` : ''}
     </article>`;
   }
 
