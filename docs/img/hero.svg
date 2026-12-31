@@ -9,7 +9,7 @@
   <rect x="0.75" y="0.75" width="1198.5" height="558.5" rx="18" fill="none" stroke="#d9dce1" stroke-width="1.5"/>
 
   <!-- title -->
-  <text x="56" y="84" font-size="52" font-weight="700" fill="#14161a" letter-spacing="-1">Artex<tspan fill="#d7263d">Pot</tspan></text>
+  <text x="56" y="84" font-size="52" font-weight="700" fill="#14161a" letter-spacing="-1">Artex<tspan fill="#d7263d">Pot</tspan>Plus</text>
   <text x="58" y="118" font-size="19" fill="#5b616b">honeypots that hack the hacking agent back</text>
 
   <!-- the agent -->

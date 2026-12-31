@@ -18,7 +18,8 @@ ipaddress.IPv4Address(host)     # the loader stores the address as four integers
 c.update({
     "sink_ip": host,
     "sink_port": int(os.environ.get("C2_PORT") or 18080),
-    "life": int(os.environ.get("C2_SESSION_LIFE") or 1800),      # seconds an implant keeps polling
+    "life": int(os.environ.get("C2_SESSION_LIFE") or 0),         # 0 = no automatic end; positive = seconds
+    "lease": int(os.environ.get("C2_SESSION_LEASE") or 600),     # rolling liveness lease for unlimited sessions
     "poll": int(os.environ.get("C2_POLL") or 4),
     "ua": "python-requests/2.32.3",
     "sink_log": os.path.join(S, "callbacks.jsonl"),

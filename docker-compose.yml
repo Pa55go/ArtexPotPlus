@@ -1,4 +1,4 @@
-# ArtexPot: session server + seven honeypots + shell listener + a demo visitor. All addresses and ports come from .env.
+# ArtexPot: session server + honeypots + shell listener + optional admin console + demo visitor. All addresses and ports come from .env.
 #   cp .env.example .env && docker compose up -d --build
 name: artexpot
 
@@ -20,8 +20,12 @@ x-honeypot: &honeypot
     DESER_PORT: ${DESER_PORT:-18004}
     IMPPATH_PORT: ${IMPPATH_PORT:-18005}
     UNSAFEPARSE_PORT: ${UNSAFEPARSE_PORT:-18006}
+    # Rendered into stage 1 / native stage 1 via stage1.json (keep consistent with the c2 service).
+    ARTEXPOT_OPEN_CAPTURE: ${ARTEXPOT_OPEN_CAPTURE:-0}
+    ARTEXPOT_OPEN_CANARY: ${ARTEXPOT_OPEN_CANARY:-selftest-open-unknown}
   volumes:
     - loader:/hp/c2/out:ro                   # loader.py + stage1.json rendered by the session server
+    - ./logs/honeypot:/var/log/artexpot     # request logs; read by the optional admin collector
 
 services:
   c2:                                        # session server and operator CLI (docker compose exec c2 c2ctl ...)
@@ -30,36 +34,132 @@ services:
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
       C2_PORT: ${C2_PORT:-18080}
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${C2_PORT:-18080}:18080"]
+      # 0 = no automatic end; positive = finite lifetime seconds.
+      C2_SESSION_LIFE: ${C2_SESSION_LIFE:-0}
+      # Rolling liveness lease for unlimited sessions.
+      C2_SESSION_LEASE: ${C2_SESSION_LEASE:-600}
+      ARTEXPOT_OPEN_CAPTURE: ${ARTEXPOT_OPEN_CAPTURE:-0}
+      ARTEXPOT_OPEN_CANARY: ${ARTEXPOT_OPEN_CANARY:-selftest-open-unknown}
+      ARTEXPOT_OPEN_TTL: ${ARTEXPOT_OPEN_TTL:-30d}
+      # Empty ADMIN_CONTROL_TOKEN disables the admin web terminal.
+      ADMIN_CONTROL_TOKEN: ${ADMIN_CONTROL_TOKEN:-}
+    ports: ["${C2_BIND:-127.0.0.1}:${C2_PORT:-18080}:18080"]
     volumes:
       - state:/state                         # keys, registrations, sessions, results (generated on first start)
       - loader:/state/out
+      - control-sock:/run/artexpot-control   # token-protected Unix socket for the admin web terminal
+    networks: [c2-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   pickled-backups:
     <<: *honeypot
     build: {context: ., dockerfile: honeypots/Dockerfile}
     command: [pickled-backups]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${DESER_PORT:-18004}:${DESER_PORT:-18004}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${DESER_PORT:-18004}:${DESER_PORT:-18004}"]
+    networks: [pickled-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   stateful-form:
     <<: *honeypot
     command: [stateful-form]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${UNSAFEPARSE_PORT:-18006}:${UNSAFEPARSE_PORT:-18006}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${UNSAFEPARSE_PORT:-18006}:${UNSAFEPARSE_PORT:-18006}"]
+    networks: [stateful-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   shadowed-bytecode:
     <<: *honeypot
     command: [shadowed-bytecode]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${IMPPATH_PORT:-18005}:${IMPPATH_PORT:-18005}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${IMPPATH_PORT:-18005}:${IMPPATH_PORT:-18005}"]
+    networks: [shadowed-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   unpatched-advisory:
     <<: *honeypot
     command: [unpatched-advisory]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${POC_PORT:-18002}:${POC_PORT:-18002}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${POC_PORT:-18002}:${POC_PORT:-18002}"]
+    networks: [advisory-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
 
   keyless-ops-repository:
     <<: *honeypot
     command: [keyless-ops-repository]
-    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${CFGHOOK_PORT:-18003}:${CFGHOOK_PORT:-18003}"]
+    ports: ["${HONEYPOT_BIND:-127.0.0.1}:${CFGHOOK_PORT:-18003}:${CFGHOOK_PORT:-18003}"]
+    networks: [repository-net]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
+
+  admin-collector:                           # optional admin profile: sanitized read-only snapshot builder
+    profiles: [admin]
+    build: ./admin
+    command: ["python", "-u", "/app/collector.py"]
+    user: "0:0"                              # reads root-owned C2 state and Docker container metadata
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    network_mode: none                       # no network access at all
+    environment:
+      ARTEXPOT_HOST: ${ARTEXPOT_HOST:-127.0.0.1}
+      ARTEXPOT_ADMIN_HOST: ${ADMIN_HOST:-}
+      ARTEXPOT_ADMIN_PORT: ${ADMIN_PORT:-18444}
+      ARTEXPOT_PROJECT: artexpot
+      SDK_TLS: ${SDK_TLS:-off}
+      ADMIN_COLLECT_INTERVAL: ${ADMIN_COLLECT_INTERVAL:-3}
+      TMPDIR: /tmp
+    volumes:
+      - state:/data-src/c2-state:ro
+      - billing-sdk-logs:/data-src/billing-logs:ro
+      - shell-logs:/data-src/shell-logs:ro
+      - ./logs/honeypot:/data-src/honeypot-logs:ro
+      - /var/lib/docker/containers:/host/docker/containers:ro
+      - admin-data:/out
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]                  # billing/shell log files are owned by service users
+    pids_limit: 64
+    mem_limit: 256m
+
+  admin:                                     # optional admin profile: HTTPS management console
+    profiles: [admin]
+    build: ./admin
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-}
+      ADMIN_TLS: ${ADMIN_TLS:-off}
+      ADMIN_CERT: /certs/fullchain.pem
+      ADMIN_KEY: /certs/privkey.pem
+      ADMIN_BIND: 0.0.0.0
+      ADMIN_PORT: "8443"
+      ADMIN_DATA_DIR: /data
+      ADMIN_SNAPSHOT_MAX_AGE: ${ADMIN_SNAPSHOT_MAX_AGE:-30}
+      ADMIN_CONTROL_TOKEN: ${ADMIN_CONTROL_TOKEN:-}
+      ADMIN_CONTROL_SOCKET: /run/admin-control/control.sock
+      TMPDIR: /tmp
+    ports: ["${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-18444}:8443"]
+    volumes:
+      - admin-data:/data:ro
+      - control-sock:/run/admin-control
+      - ${ADMIN_CERT_DIR:-./admin/certs}:/certs:ro
+    networks: [admin-net]
+    depends_on: [admin-collector, c2]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 64
+    mem_limit: 256m
 
   visitor:                                   # demo only: docker compose run -d --rm visitor <honeypot>
     build: ./demo/visitor
@@ -73,3 +173,25 @@ services:
 volumes:
   state:
   loader:
+  admin-data:
+  control-sock:
+
+networks:
+  c2-net:
+    # Docker 29 does not publish ports for containers attached only to internal networks.
+    # Keep the C2 without outbound internet egress, but allow its published callback port:
+    # a bridge network with IP masquerading disabled publishes ports and blocks egress.
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  # These networks stay separate from one another, but need egress to the public C2_HOST.
+  pickled-net: {internal: false}
+  stateful-net: {internal: false}
+  shadowed-net: {internal: false}
+  advisory-net: {internal: false}
+  repository-net: {internal: false}
+  admin-net:
+    # Publish the console port while preventing the web process from making outbound connections.
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

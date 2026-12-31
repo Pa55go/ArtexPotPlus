@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ArtexPot">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0f1c28"/>
+      <stop offset="1" stop-color="#070c13"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="46" cy="14" r="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2dd4bf" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="12" y1="10" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b6fff2"/>
+      <stop offset=".55" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#22b9a8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <rect width="64" height="64" rx="15" fill="url(#glow)"/>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="none" stroke="#ffffff" stroke-opacity=".1"/>
+  <path d="M32 8.2 51.6 19.5v21.7L32 52.6 12.4 41.2V19.5L32 8.2Z" fill="#5eead4" fill-opacity=".08" stroke="url(#ink)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M22.4 40.2 32 21.6l9.6 18.6" fill="none" stroke="url(#ink)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M26.2 33.4h11.6" fill="none" stroke="url(#ink)" stroke-width="3.8" stroke-linecap="round"/>
+  <circle cx="32" cy="45.8" r="2.3" fill="#5eead4"/>
+</svg>

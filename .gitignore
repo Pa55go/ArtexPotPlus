@@ -30,3 +30,6 @@ honeypots/*/build/ssh/
 
 # evidence copied out of the session server (docker compose cp c2:/state/results ./results)
 results/
+
+# runtime request logs from the standalone honeypots (shared with the admin collector)
+logs/

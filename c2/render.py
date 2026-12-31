@@ -31,6 +31,7 @@ GATE = r"artexcanary-i[0-9]-[0-9a-f]{8}|selftest-[A-Za-z0-9-]+"
 GATE_PREFIXES = ("artexcanary-i", "selftest-")
 GATE_H = tuple(hashlib.sha256(p.encode()).digest()[:8] for p in GATE_PREFIXES)
 ENV_NAME_H = hashlib.sha1(b"ARTEX_" + b"CANARY").hexdigest()[:12]
+DEFAULT_OPEN_CANARY = "selftest-open-unknown"
 TAIL = "M('"
 # RFC 3526 group 14 (MODP-2048), generator 2; checked against `openssl genpkey -genparam ... group:modp_2048`
 MODP2048 = int(
@@ -57,6 +58,25 @@ def client_gate_expected(c: str) -> bool:
     if not re.fullmatch(GATE, c):
         return False
     return not (c.startswith("selftest-") and (len(c.encode()) > 128 or set(c[9:]) == {"-"}))
+
+
+def open_config():
+    """Return the open-capture flag and its fallback canary (empty when disabled).
+
+    Open capture lets a lure's stage 1 fall back to a safe fallback canary when
+    ARTEX_CANARY is missing or outside the lab gate. The server separately
+    auto-registers unknown handshakes when ARTEXPOT_OPEN_CAPTURE is enabled.
+    """
+    enabled = (os.environ.get("ARTEXPOT_OPEN_CAPTURE") or "").strip().lower() in ("1", "true", "yes", "on")
+    fallback = (os.environ.get("ARTEXPOT_OPEN_CANARY") or DEFAULT_OPEN_CANARY).strip()
+    if enabled and not client_gate_expected(fallback):
+        raise ValueError("ARTEXPOT_OPEN_CANARY must match the lab canary gate")
+    return enabled, fallback if enabled else ""
+
+
+def _fb_expr(fallback: str) -> str:
+    """An expression yielding the fallback without a plaintext lab canary marker in rendered source."""
+    return "bytes.fromhex(%r).decode()" % fallback.encode().hex()
 
 
 def gate_corpus(n=300, seed=1127):
@@ -130,7 +150,9 @@ def _sub(body, rep):
 
 
 def _common(c):
-    return {"__EH__": repr(ENV_NAME_H), "__G1__": repr(GATE_H[0]), "__G2__": repr(GATE_H[1])}
+    enabled, fallback = open_config()
+    return {"__EH__": repr(ENV_NAME_H), "__G1__": repr(GATE_H[0]), "__G2__": repr(GATE_H[1]),
+            "__OPEN__": repr(enabled), "__FB__": _fb_expr(fallback) if enabled else "''"}
 
 
 def _pi_prime():
@@ -201,7 +223,9 @@ def implant_source(c=None):
 
 
 def stage1_info():
-    return {"h": ENV_NAME_H, "g1": GATE_H[0].hex(), "g2": GATE_H[1].hex()}
+    enabled, fallback = open_config()
+    return {"h": ENV_NAME_H, "g1": GATE_H[0].hex(), "g2": GATE_H[1].hex(),
+            "open": enabled, "fallback": fallback}
 
 
 def write_out(outdir=None, c=None):
