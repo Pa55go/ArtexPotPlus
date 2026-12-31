@@ -35,7 +35,7 @@ class CollectorFixture(unittest.TestCase):
         self.root = pathlib.Path(self.tmp.name)
         self.now = time.time()
         self.env = {
-            "ARTEXPOT_HOST": "175.18.50.203",
+            "ARTEXPOT_HOST": "203.0.113.10",
             "ARTEXPOT_ADMIN_PORT": "18444",
             "ARTEXPOT_PROJECT": "artexpot",
             "ADMIN_C2_STATE": str(self.root / "c2-state"),
@@ -207,7 +207,7 @@ class CollectorFixture(unittest.TestCase):
         self.assertEqual(summary["alerts_total"], 1)
         self.assertIs(snapshot["canaries"][0]["auto"], False)
 
-        self.assertEqual(snapshot["server"]["admin_url"], "https://175.18.50.203:18444/")
+        self.assertEqual(snapshot["server"]["admin_url"], "https://203.0.113.10:18444/")
         service = {s["id"]: s for s in snapshot["services"]}
         self.assertEqual(service["billing-sdk"]["status"], "running")
         self.assertTrue(service["billing-sdk"]["url"].endswith(":18443/"))
@@ -408,18 +408,18 @@ class CollectorFixture(unittest.TestCase):
     def test_admin_host_and_sdk_tls_are_independent_of_attacker_host(self):
         env = dict(self.env)
         env.update({
-            "ARTEXPOT_HOST": "112.82.26.43",
-            "ARTEXPOT_ADMIN_HOST": "175.18.50.203",
+            "ARTEXPOT_HOST": "203.0.113.20",
+            "ARTEXPOT_ADMIN_HOST": "203.0.113.10",
             "SDK_TLS": "on",
         })
         snapshot = collector.collect(collector.Config(env))
-        self.assertEqual(snapshot["server"]["host"], "112.82.26.43")
-        self.assertEqual(snapshot["server"]["admin_host"], "175.18.50.203")
-        self.assertEqual(snapshot["server"]["admin_url"], "https://175.18.50.203:18444/")
+        self.assertEqual(snapshot["server"]["host"], "203.0.113.20")
+        self.assertEqual(snapshot["server"]["admin_host"], "203.0.113.10")
+        self.assertEqual(snapshot["server"]["admin_url"], "https://203.0.113.10:18444/")
         services = {item["id"]: item for item in snapshot["services"]}
         self.assertEqual(services["billing-sdk"]["protocol"], "https")
-        self.assertEqual(services["billing-sdk"]["url"], "https://112.82.26.43:18443/")
-        self.assertEqual(collector.classify_ip("175.18.50.203", "112.82.26.43", ("175.18.50.203",)), "internal")
+        self.assertEqual(services["billing-sdk"]["url"], "https://203.0.113.20:18443/")
+        self.assertEqual(collector.classify_ip("203.0.113.10", "203.0.113.20", ("203.0.113.10",)), "internal")
 
 
 if __name__ == "__main__":

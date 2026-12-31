@@ -60,7 +60,7 @@ class ServerFixture(unittest.TestCase):
             "version": 1,
             "generated_at": "2026-12-30T10:00:00Z",
             "generated_epoch": time.time() if generated_epoch is None else generated_epoch,
-            "server": {"host": "175.18.50.203", "admin_port": 18444},
+            "server": {"host": "203.0.113.10", "admin_port": 18444},
             "summary": {"honeypots_up": 6, "honeypots_total": 6, "health": "ok"},
             "services": [],
             "attackers": [],
