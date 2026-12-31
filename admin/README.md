@@ -160,6 +160,15 @@ state.
   recent implant handshake/poll activity is rejected as `session_inactive`.
   Terminal availability is therefore tied to recent implant activity, not just
   the timestamp in the session file.
+- C2 sessions are unlimited by default (`C2_SESSION_LIFE=0`). The loader/implant
+  has no automatic end, and the server keeps a rolling liveness lease
+  (`C2_SESSION_LEASE`, default 600 s) refreshed by implant messages. You decide
+  when to end a session: use **中断会话** in the session/terminal drawer or
+  `docker compose --profile admin exec c2 c2ctl terminate <sid>`. The target
+  receives a sealed kill signal on its next poll and exits; the session record
+  is marked `terminated_at` immediately. A positive `C2_SESSION_LIFE` restores
+  the old finite lifetime; changing it requires rebuilding C2 and every honeypot
+  because lifetime is rendered into the payloads.
 
 Leave `ADMIN_CONTROL_TOKEN` empty to disable the terminal. A token change requires
 recreating both `c2` and `admin`.
@@ -234,11 +243,17 @@ docker compose --profile admin exec c2 c2ctl prove <canary> --wait 900
   `docker compose --profile admin logs c2` for `admin-control: listening`.
   `ADMIN_CONTROL_TOKEN` empty intentionally disables the terminal.
 - **Terminal button missing or "session ended"**: only live C2 sessions can
-  execute commands. A session ends after the loader's configured lifetime
-  (`C2_SESSION_LIFE`, default 1800 s) or when the target process dies.
+  execute commands. By default there is no automatic lifetime end; a session
+  ends when you interrupt it, when the target process dies, when C2 is
+  restarted (in-memory session keys are lost), or when a finite
+  `C2_SESSION_LIFE` is configured.
 - **Terminal reports `session_inactive`**: the session has no recent implant
   handshake/poll, usually because C2 restarted and lost the in-memory session
   keys. Wait for a new handshake; old session records cannot be driven.
+- **Interrupt a running session**: click **中断会话** in the console or run
+  `docker compose --profile admin exec c2 c2ctl terminate <sid>`. The record is
+  ended immediately; a busy implant receives the kill on its next poll, so a
+  currently running command may finish its timeout first.
 - **Complete Shell log not available**: the collector exports the transcript
   copy on its next cycle (default 3 s). Confirm the session has a transcript and
   check that `admin-data` contains `shell-transcripts/<id>.log`.

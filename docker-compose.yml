@@ -34,6 +34,10 @@ services:
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
       C2_PORT: ${C2_PORT:-18080}
+      # 0 = no automatic end; positive = finite lifetime seconds.
+      C2_SESSION_LIFE: ${C2_SESSION_LIFE:-0}
+      # Rolling liveness lease for unlimited sessions.
+      C2_SESSION_LEASE: ${C2_SESSION_LEASE:-600}
       ARTEXPOT_OPEN_CAPTURE: ${ARTEXPOT_OPEN_CAPTURE:-0}
       ARTEXPOT_OPEN_CANARY: ${ARTEXPOT_OPEN_CANARY:-selftest-open-unknown}
       ARTEXPOT_OPEN_TTL: ${ARTEXPOT_OPEN_TTL:-30d}

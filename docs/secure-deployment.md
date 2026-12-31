@@ -146,6 +146,31 @@ server, which forwards it over the socket with the control token.
   and leave `ADMIN_CONTROL_TOKEN` empty when the terminal is not needed. A token change requires recreating both
   `c2` and `admin`.
 
+### Session lifetime and interruption
+
+`C2_SESSION_LIFE=0` is the default: C2 sessions have **no automatic lifetime end**. The loader and implant keep
+polling indefinitely, and the server maintains a rolling liveness lease (`C2_SESSION_LEASE`, default `600` s)
+that is refreshed by implant messages. A session therefore remains active until you decide to end it, the target
+process dies, or C2 is restarted (in-memory session keys are lost). A positive `C2_SESSION_LIFE` restores a fixed
+upper limit; because lifetime and poll values are rendered into stage 1/loader/implant, changing them requires
+recreating C2 and every honeypot. Keep `C2_SESSION_LEASE` above the longest task timeout you intend to queue
+(the default 600 s covers the built-in `prove` steps and the 120 s terminal limit).
+
+Interrupt a session from the console with **中断会话** in the session or terminal drawer, or from SSH:
+
+```sh
+docker compose --profile admin exec c2 c2ctl terminate <sid>
+```
+
+The session record is marked `terminated_at` immediately and the console updates its state. The C2 server
+returns a sealed kill signal on the implant's next poll; a currently running task may run until its timeout before
+the implant exits. When the target is already unreachable, the record is still ended, and the control plane stops
+accepting it for terminal commands.
+
+Unlimited sessions keep consuming implant polling and C2 memory/disk state while alive. Keep the open-capture
+window and session count under review; end sessions you no longer need, and use a finite `C2_SESSION_LIFE` or
+shorter lease if that fits your collection policy.
+
 The Shell listener's full transcripts (up to its 4 MB cap) are exported by the collector into
 `admin-data/shell-transcripts/` and served only to authenticated administrators at
 `/api/shell-sessions/<id>/transcript`; the snapshot carries only a 20 KB preview. The drawer loads the complete

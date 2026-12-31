@@ -25,6 +25,15 @@
   created at registration. Session key `K = H("k" | k1 | m | canary)`, session id `H("sid" | A | B | m)[:16]`.
 - **Session.** `POST <path>` with `0x02 | sid | seal(H(K | "c2s"), "c2s" | sid, msg)`. Every message carries a
   strictly increasing counter that the reply must echo.
+- **Session lifetime.** `C2_SESSION_LIFE=0` (default) means no automatic end. The loader/implant loops without a
+  deadline; the server keeps a rolling liveness lease (`C2_SESSION_LEASE`, default 600 s) refreshed by each
+  authenticated implant message and written to the session record. A positive `C2_SESSION_LIFE` restores a fixed
+  lifetime (`loader start + life`; server end `handshake + life + 60`). The loader drops for repeated `ok`
+  (unauthorized/no-session) replies, so a stale unlimited implant exits after C2 restarts and releases its lock.
+- **Manual termination.** `c2ctl terminate <sid>` (and the admin control's `terminate` operation) writes
+  `queue/<sid>/.terminate`, sets `terminated_at`/`end` in the session record and appends `session_terminated`.
+  On the next authenticated session message the server removes the session from memory, emits `session_killed`
+  and returns a sealed reply containing `"kill": true`; the implant exits immediately on receiving it.
 - **Sealing.** `nonce(16) | m XOR SHA-256-CTR | HMAC-SHA256`, standard library only.
 - **Tasks.** `{"p": payload, "s": RSA-3072 PKCS#1 v1.5 SHA-256 signature}`. The payload names the canary, the
   session id, an expiry and a nonce. The implant runs a task only if the signature verifies, the canary and
@@ -43,9 +52,10 @@ When `ADMIN_CONTROL_TOKEN` is set (at least 32 characters), `entrypoint.sh` also
 that is shared only with the `admin` container. There is no TCP listener and no admin
 API on the callback port.
 
-The daemon accepts newline-delimited JSON with the shared token and two useful
-operations: `sessions` returns currently live sessions, and `exec` accepts an exact
-session id plus a command, `cwd` and timeout. `exec` builds a `py` task body that runs
+The daemon accepts newline-delimited JSON with the shared token and three useful
+operations: `sessions` returns currently live sessions, `exec` accepts an exact
+session id plus a command, `cwd` and timeout, and `terminate` ends the session
+through the same path as `c2ctl terminate`. `exec` builds a `py` task body that runs
 the command in `/bin/bash` or `/bin/sh`, captures combined stdout/stderr, reports the
 new working directory and exit status, and appends the command to the C2 timeline as a
 `web_terminal` event before waiting for the normal signed-task result. Limits are 8 KB

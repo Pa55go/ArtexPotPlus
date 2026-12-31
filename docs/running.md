@@ -66,6 +66,7 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `SHELL_BIND` | `127.0.0.1` | bind address for the shell callback listener |
 | `ARTEXPOT_VHOST_SUFFIX` | empty | wildcard DNS suffix pointing at the host, for example `203-0-113-7.sslip.io`; gives some honeypots per-service names like `s3.<suffix>` and `pypi.<suffix>` |
 | `C2_HOST`, `C2_PORT` | `127.0.0.1`, `18080` | session server; `C2_HOST` must be an IPv4 address because payloads store it as four integers |
+| `C2_SESSION_LIFE`, `C2_SESSION_LEASE` | `0`, `600` | session lifetime in seconds; `0` means no automatic end (operator-terminated only), positive values keep a finite lifetime; lease is the rolling liveness window refreshed by implant messages for unlimited sessions |
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |
 | `SDK_HTTP_PORT`, `SHELL_HOST`, `SHELL_PORT` | `18443`, `127.0.0.1`, `62311` | the Billing SDK honeypot and its listener |
 | `DEMO_CANARY` | `selftest-demo-1` | canary the demo visitor carries |
@@ -95,6 +96,9 @@ Shell logs, and request logs. It is not a Docker control panel: canary registrat
 remain on the CLIs. When `ADMIN_CONTROL_TOKEN` is set, live C2 sessions also get a line-oriented web terminal that
 executes commands as signed C2 tasks; it is disabled when the token is empty. See
 [the admin README](../admin/README.md) for the terminal limits, audit trail, and security boundary.
+Live sessions can be ended from the console with **中断会话** or with
+`docker compose --profile admin exec c2 c2ctl terminate <sid>`. Sessions are unlimited by default; changing
+`C2_SESSION_LIFE` requires recreating C2 and every honeypot because the lifetime is rendered into payloads.
 
 ```sh
 printf '%s' 'choose-a-strong-password' | python3 admin/auth.py hash
@@ -126,6 +130,9 @@ troubleshooting.
 - **Leftover `visitor` containers.** Each demo visitor stays up for a while so it can be proven. Remove everything
   with `docker compose --profile demo down -v --remove-orphans`.
 - **Restarting `c2` drops live sessions.** Session keys exist only in that process.
+- **A session never ends on its own.** With `C2_SESSION_LIFE=0` (default) an active session remains until you
+  interrupt it from the console/`c2ctl terminate`, the target process dies, or C2 restarts. Configure a positive
+  `C2_SESSION_LIFE` and recreate C2/honeypots if you want a fixed upper limit.
 - **Web terminal unavailable.** Check that `ADMIN_CONTROL_TOKEN` is set to the same value of at least 32
   characters for both `c2` and `admin`, then recreate both services. If it is empty the terminal is intentionally
   disabled. Check `docker compose logs c2` for `admin-control: listening`.

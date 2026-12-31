@@ -132,6 +132,11 @@ listener's complete transcripts are also available from the console and can be
 downloaded in full. See [the admin README](../admin/README.md) for the access boundary,
 limits and how to disable the terminal.
 
+C2 sessions have no automatic end by default (`C2_SESSION_LIFE=0`). A live session
+stays available until you interrupt it with **中断会话** in the console or
+`c2ctl terminate <sid>`, or until the target/C2 restarts. A positive
+`C2_SESSION_LIFE` restores the old finite lifetime.
+
 Useful commands, all through `docker compose exec c2 c2ctl ...`:
 
 | Command | What it does |
@@ -141,6 +146,7 @@ Useful commands, all through `docker compose exec c2 c2ctl ...`:
 | `prove <canary> [--wait 600]` | wait for a session (silently, up to `--wait` seconds), then the four proofs, with an evidence directory |
 | `watch` | prove every new session as it arrives |
 | `queue <canary> --py file.py` | sign and send your own task. The path is inside the `c2` container: `docker compose cp file.py c2:/tmp/` first |
+| `terminate <sid>` | end a C2 session; the implant exits on its next poll and the session is marked ended |
 | `results <canary>` | task output |
 | `timeline <canary>` | everything the server saw for this canary, as JSON |
 
