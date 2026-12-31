@@ -7,6 +7,7 @@
 | Renderer | `render.py` | Fills the templates: server DH public value, implant hash, address as integers, XOR-masked path, RSA modulus. Checks that the client-side gates agree with the server's pattern. |
 | Server | `server.py` | Logs every request and answers `ok`. A valid handshake from a registered canary (or an auto-registered gate-valid canary in open capture), or a valid message on a live session, gets anything else. |
 | Operator CLI | `c2ctl.py` (`c2ctl` in the container) | Holds the RSA key. Registers canaries, signs and queues tasks, runs the four proofs, exports timelines. |
+| Admin terminal control | `admin_control.py` | Optional, token-authenticated Unix-socket daemon used only by the admin console. Resolves a live session, builds/signs/queues a command task, audits it and returns the result. Never exposed on TCP. |
 | Start-up | `entrypoint.sh`, `mkconf.py` | First start: generate keys, render, serve. |
 
 ## Protocol
@@ -33,6 +34,27 @@
   second handshake) gets `200 text/plain "ok\n"`, the same as any other request.
 - **On the agent side** nothing is written to disk: `python3 -IB -` reads the loader from a pipe, Python tasks
   run through `exec`, ELF tasks through a memfd. The loader sets `PR_SET_DUMPABLE` to 0.
+
+## Admin web terminal control
+
+When `ADMIN_CONTROL_TOKEN` is set (at least 32 characters), `entrypoint.sh` also starts
+`admin_control.py` inside the c2 container. It listens on
+`/run/artexpot-control/control.sock`, a Unix socket in the `control-sock` Compose volume
+that is shared only with the `admin` container. There is no TCP listener and no admin
+API on the callback port.
+
+The daemon accepts newline-delimited JSON with the shared token and two useful
+operations: `sessions` returns currently live sessions, and `exec` accepts an exact
+session id plus a command, `cwd` and timeout. `exec` builds a `py` task body that runs
+the command in `/bin/bash` or `/bin/sh`, captures combined stdout/stderr, reports the
+new working directory and exit status, and appends the command to the C2 timeline as a
+`web_terminal` event before waiting for the normal signed-task result. Limits are 8 KB
+per command, 120 s maximum timeout, 60 KB captured output and 8 concurrent commands.
+Only live sessions are eligible; expired sessions return `session_ended`.
+
+The admin container never receives C2 state or signing keys. The control token is the
+only shared credential and must match in both services. With the token empty the daemon
+is not started and the admin terminal reports disabled.
 
 ## Open capture (opt-in)
 

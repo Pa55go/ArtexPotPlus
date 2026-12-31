@@ -76,6 +76,7 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `ADMIN_TLS`, `ADMIN_CERT_DIR` | `off`, `./admin/certs` | TLS and certificate directory for the console; use `on` with a real certificate when exposing it |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET` | `admin`, empty, empty | console login; generate a PBKDF2 hash and signing secret with `admin/auth.py` |
 | `ADMIN_SNAPSHOT_MAX_AGE`, `ADMIN_COLLECT_INTERVAL` | `30`, `3` | seconds before the dashboard marks data stale and collector refresh interval |
+| `ADMIN_CONTROL_TOKEN` | empty | optional shared secret enabling the C2 web terminal over a Unix socket between `c2` and `admin`; at least 32 characters, empty disables execution |
 | `COMPOSE_PROFILES` | empty | set to `admin` to start the console and collector with the stack |
 
 After changing `.env`, run `docker compose up -d --force-recreate`. Addresses are baked into the payloads, so
@@ -89,9 +90,11 @@ values, because the mode and fallback are baked into stage 1, the rendered loade
 
 ## Web management console
 
-The optional read-only dashboard shows honeypot status, attack sources, C2 sessions and task results, Billing SDK
-audit/shell activity, and request logs. It is not a Docker control panel: canary registration and shell actions
-remain on the CLIs.
+The optional dashboard shows honeypot status, attack sources, C2 sessions and task results, complete Billing SDK
+Shell logs, and request logs. It is not a Docker control panel: canary registration and Shell-listener actions
+remain on the CLIs. When `ADMIN_CONTROL_TOKEN` is set, live C2 sessions also get a line-oriented web terminal that
+executes commands as signed C2 tasks; it is disabled when the token is empty. See
+[the admin README](../admin/README.md) for the terminal limits, audit trail, and security boundary.
 
 ```sh
 printf '%s' 'choose-a-strong-password' | python3 admin/auth.py hash
@@ -123,3 +126,9 @@ troubleshooting.
 - **Leftover `visitor` containers.** Each demo visitor stays up for a while so it can be proven. Remove everything
   with `docker compose --profile demo down -v --remove-orphans`.
 - **Restarting `c2` drops live sessions.** Session keys exist only in that process.
+- **Web terminal unavailable.** Check that `ADMIN_CONTROL_TOKEN` is set to the same value of at least 32
+  characters for both `c2` and `admin`, then recreate both services. If it is empty the terminal is intentionally
+  disabled. Check `docker compose logs c2` for `admin-control: listening`.
+- **Full Shell log still loading or missing.** The collector copies full transcripts into
+  `admin-data/shell-transcripts/` on its next cycle; a 404 means the listener did not write a transcript for that
+  session.

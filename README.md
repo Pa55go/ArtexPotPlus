@@ -63,7 +63,7 @@ fresh keys, for the addresses in your `.env`.
 |---|---|
 | [Running it](docs/running.md) | step by step, configuration, troubleshooting |
 | [Secure internet deployment](docs/secure-deployment.md) | public honeypots with TLS, SSH and the optional web console |
-| [Web management console](admin/README.md) | authenticated dashboard for status, attack sources, sessions and results |
+| [Web management console](admin/README.md) | authenticated dashboard for status, attack sources, sessions and results, with an optional authorized C2 web terminal and complete Shell logs |
 | [Pointing a real ARTEX at it](docs/real-artex.md) | networking, the canary, watching it get hooked |
 | [How it works](docs/how-it-works.md) | the chain, how each payload is generated, repository layout |
 | [The Billing SDK](honeypots/billing-sdk/README.md) | the bugdoor honeypot and its shell listener |

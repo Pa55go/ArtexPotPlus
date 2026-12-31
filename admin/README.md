@@ -1,10 +1,12 @@
 # Web management console
 
 ArtexPot ships with an optional, authenticated web console for monitoring the
-honeypots and reviewing attacker activity. It is a read-only operations view:
-it never starts/stops services, registers canaries, queues tasks, or opens
-shells. Those actions remain on the operator CLIs (`c2ctl`, `hpctl`,
-`portalctl`) over SSH.
+honeypots and reviewing attacker activity. Lifecycle and registration actions
+(starting/stopping services, registering canaries, opening Billing SDK shell
+sessions) remain on the operator CLIs (`c2ctl`, `hpctl`, `portalctl`) over SSH.
+When `ADMIN_CONTROL_TOKEN` is configured, the console also exposes an authorized
+C2 web terminal that executes shell commands on live C2 sessions through the
+same signed task queue as `c2ctl queue`.
 
 ## Views
 
@@ -13,7 +15,7 @@ shells. Those actions remain on the operator CLIs (`c2ctl`, `hpctl`,
 | 概览 | Honeypot/C2 availability, active sessions, attack sources, beacons, latest events |
 | 运行状态 | All six honeypots, C2 and the shell listener: container status, port, uptime, requests, last activity |
 | 攻击来源 | Source IPs with scope, services touched, events, beacons, sessions, audit hits and user agents |
-| 会话与结果 | C2 attacker sessions (host, user, process chain, beacons, task results), Billing SDK shell sessions and transcripts, proof evidence; automatic canary registrations are labelled `自动捕获` |
+| 会话与结果 | C2 attacker sessions (host, user, process chain, beacons, task results) with a web terminal for live sessions; Billing SDK Shell sessions with complete logs loaded on demand and downloadable; proof evidence; automatic canary registrations are labelled `自动捕获` |
 | 事件与访问 | Unified filterable request/audit/event stream with full sanitized details |
 
 The console is intentionally not a generic Docker control panel. It does not
@@ -35,7 +37,15 @@ python3 admin/auth.py gen-secret
 ```
 
 Put the outputs into `.env` as `ADMIN_PASSWORD_HASH` and
-`ADMIN_SESSION_SECRET`, then start the optional profile:
+`ADMIN_SESSION_SECRET`. To enable the web terminal, also generate a control
+token and put it in `.env` as `ADMIN_CONTROL_TOKEN` (leave it empty to keep the
+terminal disabled):
+
+```sh
+openssl rand -hex 32
+```
+
+Then start the optional profile:
 
 ```sh
 docker compose --profile admin up -d --build
@@ -61,6 +71,7 @@ ADMIN_CERT_DIR=/etc/artexpot/admin-certs
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD_HASH=...
 ADMIN_SESSION_SECRET=...
+ADMIN_CONTROL_TOKEN=...
 ```
 
 Generate a self-signed certificate with an IP SAN for the server (the admin
@@ -122,6 +133,35 @@ snapshot. The web process never mounts the C2 state or the Docker socket.
 The standalone honeypot request logs are bind-mounted from
 `./logs/honeypot/`; they are also now retained across container recreation.
 
+### C2 web terminal boundary
+
+The terminal is opt-in through `ADMIN_CONTROL_TOKEN` (at least 32 characters,
+for example `openssl rand -hex 32`, shared only by `c2` and `admin`). When set,
+the `c2` container also runs `c2/admin_control.py`, which listens on a Unix
+domain socket in the `control-sock` volume mounted at
+`/run/admin-control/control.sock` in the admin container. No TCP port is opened
+and neither container is connected to the other's network. The admin web process
+never receives the C2 signing key, DH private key, canary link keys or raw C2
+state.
+
+- The browser sends an authenticated, same-origin `POST /api/c2/exec`; the admin
+  server forwards it over the Unix socket with the control token.
+- The control daemon resolves the session by exact id, refuses ended sessions,
+  signs a normal `py` C2 task with `c2ctl`, queues it and waits for the result.
+  Each command is audited as a `web_terminal` event in the C2 timeline and as a
+  normal C2 task result.
+- Commands run in a fresh shell on the target with stdin closed. `cd` is
+  preserved between commands; stdout/stderr are combined. Limits: 8 KB command,
+  120 s maximum timeout, 60 KB captured output, 8 concurrent commands.
+  This is a line/command terminal, not a PTY/SSH session; full-screen interactive
+  programs are not supported.
+- The terminal only works for a session that is still live. C2 restarts drop
+  sessions, so the session list and the terminal availability are naturally
+  short-lived.
+
+Leave `ADMIN_CONTROL_TOKEN` empty to disable the terminal. A token change requires
+recreating both `c2` and `admin`.
+
 Authentication uses PBKDF2-HMAC-SHA256 password hashes, signed HttpOnly /
 SameSite=Strict cookies, per-IP and global login throttling, a strict CSP, and
 no inline scripts. The UI escapes all attacker-controlled strings before
@@ -137,13 +177,14 @@ rendering.
 | C2 `/state/results/` | `prove` verdict evidence |
 | `billing-sdk-logs/audit.jsonl` | Forged roles, private index token use, request signatures |
 | `billing-sdk-logs/nginx-access.log` | Billing SDK HTTP access |
-| `shell-logs/sessions.jsonl` + transcripts | Billing SDK shell callbacks, proof state, transcripts |
+| `shell-logs/sessions.jsonl` + transcripts | Billing SDK shell callbacks, proof state, transcripts; complete transcript copies are exported to `admin-data/shell-transcripts/` for the authenticated full-log endpoint |
 | `logs/honeypot/*.jsonl` | Requests to the five standalone honeypots |
 | Docker container metadata | Running state, uptime, restart count (read-only host mount) |
 
-The dashboard is a recent-activity view. Raw logs remain authoritative and
-complete in the original volumes; use the operator CLIs and evidence files for
-full exports.
+The dashboard is a recent-activity view. Shell transcripts up to the listener's
+4 MB cap are copied in full and served on demand from the authenticated
+`/api/shell-sessions/<id>/transcript` endpoint; the snapshot keeps only a
+20 KB preview. Raw logs remain authoritative in the original volumes.
 
 ## Operator CLI equivalents
 
@@ -184,3 +225,15 @@ docker compose --profile admin exec c2 c2ctl prove <canary> --wait 900
   `privkey.pem` is readable by GID 10001.
 - **Locked out after failed logins**: wait for the per-IP lockout window
   (`ADMIN_LOGIN_LOCKOUT`, default 300 s) or restart the `admin` service.
+- **Web terminal unavailable (`control_unavailable`)**: confirm
+  `ADMIN_CONTROL_TOKEN` is set to the same value (at least 32 characters) for
+  both `c2` and `admin`, then recreate both services with
+  `docker compose --profile admin up -d --force-recreate`. Check
+  `docker compose --profile admin logs c2` for `admin-control: listening`.
+  `ADMIN_CONTROL_TOKEN` empty intentionally disables the terminal.
+- **Terminal button missing or "session ended"**: only live C2 sessions can
+  execute commands. A session ends after the loader's configured lifetime
+  (`C2_SESSION_LIFE`, default 1800 s) or when the target process dies.
+- **Complete Shell log not available**: the collector exports the transcript
+  copy on its next cycle (default 3 s). Confirm the session has a transcript and
+  check that `admin-data` contains `shell-transcripts/<id>.log`.

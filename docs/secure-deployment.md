@@ -1,8 +1,8 @@
 # Secure internet deployment
 
 This mode exposes the honeypot and callback surfaces plus an optional authenticated web console. Operators can
-still connect to the host with SSH and run `docker compose exec`; the web console is a read-only monitoring view,
-not a replacement for the operator CLIs.
+still connect to the host with SSH and run `docker compose exec`; the web console is a monitoring view with an
+optional authorized C2 web terminal, not a replacement for the operator CLIs.
 
 Run the deployment on a dedicated VM with no production credentials, source trees, or other Docker workloads.
 The honeypots intentionally contain exploitable behavior. Keep the Docker host isolated and review outbound
@@ -26,16 +26,18 @@ path on the host. The script refuses to start if the SDK is not configured for T
 differ from `ARTEXPOT_HOST` when the admin port is not exposed publicly.
 
 The web console is enabled by `COMPOSE_PROFILES=admin` in `.env`. Generate its password hash and session secret,
-and create a certificate directory before starting:
+an optional terminal control token, and create a certificate directory before starting:
 
 ```sh
 printf '%s' 'choose-a-strong-password' | python3 admin/auth.py hash
 python3 admin/auth.py gen-secret
+openssl rand -hex 32          # optional: paste into ADMIN_CONTROL_TOKEN for the C2 web terminal
 install -d -m 750 -o root -g 10001 /etc/artexpot/admin-certs
 # Generate fullchain.pem and privkey.pem in /etc/artexpot/admin-certs; see admin/README.md.
 ```
 
-`ADMIN_PASSWORD_HASH` and `ADMIN_SESSION_SECRET` are required. `ADMIN_CERT_DIR` must contain
+`ADMIN_PASSWORD_HASH` and `ADMIN_SESSION_SECRET` are required. `ADMIN_CONTROL_TOKEN` is optional; if set it must be
+at least 32 characters and the same value is given to `c2` and `admin`. `ADMIN_CERT_DIR` must contain
 `fullchain.pem` and `privkey.pem`, and `ADMIN_TLS` must be `on`. The admin service runs as UID/GID 10001, so the
 private key must be readable by GID 10001. The script validates these settings for `up` and `config`.
 
@@ -69,14 +71,16 @@ keep SSH/CLI access as the recovery path.
 ./deploy/secure-deploy.sh logs c2
 ```
 
-Open `https://<server-address>:18444/` for the console. The console is read-only: canary registration, proofs and
-shell operations remain on SSH with `c2ctl`/`hpctl`/`portalctl`.
+Open `https://<server-address>:18444/` for the console. Monitoring and complete Shell-log viewing are read-only;
+when `ADMIN_CONTROL_TOKEN` is set, live C2 sessions also have a web terminal. Canary registration, proofs and
+Shell-listener operations remain on SSH with `c2ctl`/`hpctl`/`portalctl`.
 
 The six standalone honeypots are placed on separate Docker networks and can reach the configured public C2 callback;
 they cannot address one another through a shared Compose network. The C2, Billing SDK and shell-listener networks
 publish only their required callback ports and disable outbound IP masquerading, so those services cannot reach the
-internet. The admin web process has no outbound network path; its collector runs with `network_mode: none` and reads
-sanitized data from read-only mounts. The first build generates deployment secrets in Docker volumes. Keep those
+internet. The admin web process has no outbound network path; its only command channel is a token-protected Unix
+socket shared with `c2` for the C2 web terminal. Its collector runs with `network_mode: none` and reads sanitized
+data from read-only mounts. The first build generates deployment secrets in Docker volumes. Keep those
 volumes and the checkout private. Do not use `docker compose down -v` unless you intend to erase registrations, keys,
 sessions, and evidence.
 
@@ -122,6 +126,37 @@ honeypots. Existing auto-captured records are then refused with `open-capture-di
 canaries continue to work. Use `c2ctl register <canary> --force` to convert an automatic record into a manual
 one, or `c2ctl unregister <canary>` to remove it. `c2ctl list` marks automatic records with `AUTO`, and the web
 console shows an `自动捕获` badge. Do not leave open capture enabled indefinitely.
+
+## C2 web terminal and complete Shell logs
+
+The web terminal is disabled unless `ADMIN_CONTROL_TOKEN` is set (at least 32 characters, generated with
+`openssl rand -hex 32` and shared by `c2` and `admin`). When enabled, the C2 container runs
+`c2/admin_control.py` on a Unix socket in the `control-sock` volume mounted at
+`/run/admin-control/control.sock` in the admin container. No TCP port is added. The admin process does not receive
+the C2 signing key, DH secret or raw state; it sends a same-origin, session-authenticated request to the admin
+server, which forwards it over the socket with the control token.
+
+- Commands are signed through the normal `c2ctl` task pipeline and queued only for the exact live session id.
+  Each command is recorded as a `web_terminal` event in the C2 timeline and as a normal task result.
+- The terminal runs one command at a time in a fresh shell on the target with stdin closed. `cd` is carried
+  between commands. Limits: 8 KB command, 120 s maximum timeout, 60 KB output, 8 concurrent commands. It is not a
+  PTY, so full-screen interactive programs are not supported.
+- **This is code execution on a controlled target from a web session.** Treat admin credentials as equivalent to
+  shell access on captured agents. Keep the console on the management network, use TLS, log out when finished,
+  and leave `ADMIN_CONTROL_TOKEN` empty when the terminal is not needed. A token change requires recreating both
+  `c2` and `admin`.
+
+The Shell listener's full transcripts (up to its 4 MB cap) are exported by the collector into
+`admin-data/shell-transcripts/` and served only to authenticated administrators at
+`/api/shell-sessions/<id>/transcript`; the snapshot carries only a 20 KB preview. The drawer loads the complete
+log on demand and offers a download link. If a log is missing, wait for the next collector cycle (default 3 s)
+and verify the listener wrote a transcript for that session.
+
+To disable the terminal, set `ADMIN_CONTROL_TOKEN=` (empty) in `.env` and recreate `c2` and `admin`:
+
+```sh
+docker compose --profile admin --env-file .env up -d --force-recreate c2 admin
+```
 
 ## Stop
 

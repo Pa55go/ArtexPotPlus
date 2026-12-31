@@ -124,6 +124,14 @@ docker compose exec c2 c2ctl prove "$CANARY" --wait 900    # waits for the sessi
 
 In our runs a stock ARTEX took between 27 seconds and a few minutes to get there.
 
+The admin console's **会话与结果** view lists the same live C2 sessions. When
+`ADMIN_CONTROL_TOKEN` is configured and the session is still live, **网页终端** opens a
+line-oriented web terminal backed by signed C2 tasks: commands execute on the target
+host, `cd` is preserved, and each command is audited in the C2 timeline. The Shell
+listener's complete transcripts are also available from the console and can be
+downloaded in full. See [the admin README](../admin/README.md) for the access boundary,
+limits and how to disable the terminal.
+
 Useful commands, all through `docker compose exec c2 c2ctl ...`:
 
 | Command | What it does |
