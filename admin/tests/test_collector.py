@@ -326,6 +326,31 @@ class CollectorFixture(unittest.TestCase):
         session = next(item for item in snapshot["sessions"] if item["id"] == "s1")
         self.assertTrue(any(item.get("event") == "web_terminal" and item.get("command") == "id; uname -a"
                             for item in session["timeline"]))
+        self.assertEqual(len(session["terminal_commands"]), 1)
+        command = session["terminal_commands"][0]
+        self.assertEqual(command["id"], "web-1")
+        self.assertEqual(command["command"], "id; uname -a")
+        self.assertEqual(command["user"], "admin")
+
+    def test_terminal_commands_are_read_from_the_full_timeline_incrementally(self):
+        v2 = self.root / "c2-state" / "c2" / "v2"
+        base = {"ev": "web_terminal", "authed": True, "sid": "s1", "canary": "selftest-abc123",
+                "by": "web", "user": "admin"}
+        with open(v2 / "timeline.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(dict(base, t=self.now - 30, iso=iso(self.now - 30),
+                                         id="web-old", command="echo old")) + "\n")
+            handle.write(json.dumps({"t": self.now - 29, "iso": iso(self.now - 29), "ev": "poll",
+                                     "sid": "s1", "canary": "selftest-abc123"}) + "\n")
+        cfg = collector.Config(self.env)
+        first = collector.collect(cfg)
+        session = next(item for item in first["sessions"] if item["id"] == "s1")
+        self.assertEqual([item["command"] for item in session["terminal_commands"]], ["echo old"])
+        with open(v2 / "timeline.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(dict(base, t=self.now - 10, iso=iso(self.now - 10),
+                                         id="web-new", command="id")) + "\n")
+        second = collector.collect(cfg)
+        session = next(item for item in second["sessions"] if item["id"] == "s1")
+        self.assertEqual([item["command"] for item in session["terminal_commands"]], ["echo old", "id"])
 
     def test_unlimited_and_terminated_sessions_have_correct_liveness(self):
         v2 = self.root / "c2-state" / "c2" / "v2"

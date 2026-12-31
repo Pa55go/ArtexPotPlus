@@ -565,8 +565,9 @@
       state.lastErrorAt = null;
       state.nextRefreshAt = Date.now() + POLL_MS;
       renderAll({ preserveFocus: true });
-      if (state.drawer && state.drawer.type === 'terminal') updateTerminalUi(false);
-      else if (state.drawer && state.drawer.type === 'shell') ensureShellTranscript();
+      if (state.drawer && state.drawer.type === 'terminal') {
+        if (!state.drawer.readonly) updateTerminalUi(false);
+      } else if (state.drawer && state.drawer.type === 'shell') ensureShellTranscript();
       if (options.manual) showToast('数据已刷新', 'success');
     } catch (error) {
       state.error = error && error.message ? error.message : '无法获取最新监控数据';
@@ -845,8 +846,8 @@
       const sessionsHtml = sessions.length
         ? `<div class="session-list">${sessions.map((session) => `<article class="session-card" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-row-${esc(session.id)}" tabindex="0" role="button">
             <div class="session-head"><div class="session-title-wrap"><span class="session-icon">${icon('terminal', 20)}</span><div><h3 class="session-title">${esc(session.canary || '未知 canary')}</h3><span class="session-id mono">${esc(shortId(session.id, 20))}</span></div></div>${sessionBadgeHtml(session)}</div>
-            <div class="session-meta"><span>${icon('radar', 14)} ${esc(session.src || '—')}</span><span>${icon('clock', 14)} 握手 ${esc(fmtTime(session.started_at))}</span><span>${icon('user', 14)} PID ${esc(session.pid ?? '—')}</span><span>${icon('activity', 14)} 结果 ${esc((session.results || []).length)}</span>${session.unlimited ? `<span>${icon('clock', 14)} 不限时</span>` : ''}</div>
-            <div class="session-actions"><span class="session-result-preview">${esc(session.cmdline || '未记录命令行')}</span>${isSessionLive(session) ? `<button type="button" class="link-btn session-terminal-btn" data-action="open-terminal" data-session-id="${esc(session.id)}" data-testid="session-terminal-${esc(session.id)}">${icon('terminal', 13)} 网页终端</button>` : ''}<button type="button" class="link-btn" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-open-${esc(session.id)}">查看取证 ${icon('chevron', 13)}</button></div>
+            <div class="session-meta"><span>${icon('radar', 14)} ${esc(session.src || '—')}</span><span>${icon('clock', 14)} 握手 ${esc(fmtTime(session.started_at))}</span><span>${icon('user', 14)} PID ${esc(session.pid ?? '—')}</span><span>${icon('activity', 14)} 结果 ${esc((session.results || []).length)}</span>${session.unlimited ? `<span>${icon('clock', 14)} 不限时</span>` : ''}${sessionTerminalCommands(session).length ? `<span>${icon('terminal', 14)} 终端 ${esc(sessionTerminalCommands(session).length)}</span>` : ''}</div>
+            <div class="session-actions"><span class="session-result-preview">${esc(session.cmdline || '未记录命令行')}</span>${isSessionLive(session) ? `<button type="button" class="link-btn session-terminal-btn" data-action="open-terminal" data-session-id="${esc(session.id)}" data-testid="session-terminal-${esc(session.id)}">${icon('terminal', 13)} 网页终端</button>` : ''}${sessionTerminalCommands(session).length ? `<button type="button" class="link-btn" data-action="open-terminal-history" data-session-id="${esc(session.id)}" data-testid="session-terminal-history-${esc(session.id)}">${icon('terminal', 13)} ${isSessionLive(session) ? '终端记录' : '查看终端记录'}</button>` : ''}<button type="button" class="link-btn" data-action="open-session" data-session-id="${esc(session.id)}" data-testid="session-open-${esc(session.id)}">查看取证 ${icon('chevron', 13)}</button></div>
           </article>`).join('')}</div>`
         : emptyState('暂无 C2 会话', '还没有收到已注册 canary 的 C2 握手。', 'terminal', '先注册一个 canary，再把对应蜜罐地址交给受控 ARTEX 实例。');
       content = `<section class="panel"><div class="panel-head"><div class="panel-title-wrap"><h2 class="panel-title">Canary 注册</h2><p class="panel-sub">注册与证明操作仍在 SSH CLI 中完成</p></div></div><div class="panel-body">${canaryHtml}</div></section>
@@ -931,6 +932,54 @@
     return `<span class="badge badge--${live ? 'mint' : (terminated ? 'red' : 'gray')}">${esc(sessionStateText(session))}</span>`;
   }
 
+  function sessionTerminalCommands(session) {
+    if (!session) return [];
+    const source = Array.isArray(session.terminal_commands) && session.terminal_commands.length
+      ? session.terminal_commands
+      : ((session.timeline || []).filter((item) => item && item.event === 'web_terminal')
+        .map((item) => ({ id: item.id, ts: item.ts, command: item.command, user: item.user, by: item.by })));
+    const seen = new Set();
+    return source.filter((item) => {
+      if (!item || !item.command) return false;
+      const key = item.id || `${item.ts}|${item.command}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map((item) => ({ ...item })).sort((a, b) => {
+      const ta = parseDate(a.ts);
+      const tb = parseDate(b.ts);
+      return (ta ? ta.getTime() : 0) - (tb ? tb.getTime() : 0);
+    });
+  }
+
+  function sessionTerminalUsage(session) {
+    const commands = sessionTerminalCommands(session);
+    return {
+      count: commands.length,
+      first: commands.length ? commands[0].ts : null,
+      last: commands.length ? commands[commands.length - 1].ts : null
+    };
+  }
+
+  function terminalHistoryEntries(session) {
+    const results = new Map((session.results || []).filter((item) => item && item.id).map((item) => [item.id, item]));
+    return sessionTerminalCommands(session).map((command) => {
+      const result = results.get(command.id);
+      const entry = {
+        prompt: `[${fmtTime(command.ts)}${command.user ? ` · ${command.user}` : ''}]`,
+        command: command.command,
+        output: result && result.output ? result.output : '',
+        rc: result ? result.returncode : '—',
+        duration: result ? result.duration_seconds : null,
+        timed_out: Boolean(result && result.returncode === 'timeout'),
+        truncated: Boolean(result && result.output_truncated)
+      };
+      if (!result) entry.note = '未收到任务结果（可能已中断）';
+      else if (result.rejected) entry.note = `任务被拒绝：${result.reason || ''}`;
+      return entry;
+    });
+  }
+
   function getTerm(sid) {
     if (!state.terms[sid]) {
       state.terms[sid] = {
@@ -962,6 +1011,7 @@
       if (entry.duration !== null && entry.duration !== undefined) meta.push(`${entry.duration}s`);
       if (entry.timed_out) meta.push('timeout');
       if (entry.truncated) meta.push('输出已截断');
+      if (entry.note) meta.push(entry.note);
       return `<div class="terminal-entry"><div class="terminal-cmd"><span class="terminal-ps1">${esc(entry.prompt)}</span> ${esc(entry.command)}</div>${entry.output ? `<pre class="terminal-out">${esc(entry.output)}</pre>` : ''}${meta.length ? `<div class="terminal-meta">${esc(meta.join(' · '))}</div>` : ''}</div>`;
     }).join('');
     return (parts || '<div class="terminal-placeholder">输入命令后回车执行。</div>') + (term.busy ? '<div class="terminal-meta terminal-meta--busy">命令执行中，等待植入体返回…</div>' : '');
@@ -1020,30 +1070,42 @@
 
   function terminalDrawer(session) {
     const term = getTerm(session.id);
+    const readonly = Boolean(state.drawer && state.drawer.readonly);
     const live = isSessionLive(session);
+    const commands = sessionTerminalCommands(session);
+    const history = readonly ? terminalHistoryEntries(session) : [];
     let choices = (state.snapshot.sessions || []).filter((item) => isSessionLive(item));
-    if (!choices.some((item) => item.id === session.id)) choices = [session];
-    const options = choices.map((item) => `<option value="${esc(item.id)}" ${item.id === session.id ? 'selected' : ''} ${isSessionLive(item) ? '' : 'disabled'}>${esc(item.canary || '未知 canary')} · ${esc(shortId(item.id, 12))}${isSessionLive(item) ? (item.unlimited ? ' · 不限时' : '') : ' · 已结束'}</option>`).join('');
+    if (!choices.some((item) => item.id === session.id)) choices = [session, ...choices];
+    const options = choices.map((item) => `<option value="${esc(item.id)}" ${item.id === session.id ? 'selected' : ''} ${isSessionLive(item) ? '' : 'disabled'}>${esc(item.canary || '未知 canary')} · ${esc(shortId(item.id, 12))} · ${esc(sessionStateText(item))}</option>`).join('');
     const timeouts = [10, 30, 60, 120].map((value) => `<option value="${value}" ${term.timeout === value ? 'selected' : ''}>${value}s</option>`).join('');
-    return `${drawerHeader('C2 网页终端 · 授权命令执行', session.canary || session.id, `${shortId(session.id, 24)} · ${live ? '在线' : '已结束'}${sessionNode(session) ? ` · ${sessionNode(session)}` : ''}`)}
-      <div class="drawer-body terminal-drawer-body">
-        <div class="terminal-toolbar">
-          <label class="terminal-select-label"><span>会话</span><select id="terminal-session-select" data-testid="terminal-session-select">${options}</select></label>
-          <label class="terminal-select-label"><span>命令超时</span><select id="terminal-timeout" data-testid="terminal-timeout">${timeouts}</select></label>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="terminal-clear" data-testid="terminal-clear">清空屏幕</button>
-          ${live ? `<button type="button" class="btn btn-danger btn-sm" data-action="terminate-session" data-session-id="${esc(session.id)}" data-testid="terminal-terminate">${icon('close', 13)} 中断会话</button>` : ''}
-        </div>
-        <div class="terminal-warning">${icon('alert', 15)}<span>命令将由当前植入体在目标主机上<strong>真实执行</strong>，并写入 C2 任务结果和会话时间线；仅对授权目标使用。</span></div>
-        <div class="terminal-window">
-          <div class="terminal-output" id="terminal-output" role="log" aria-live="polite">${terminalEntriesHtml(term)}</div>
-          <form class="terminal-form" id="terminal-form">
+    const entriesHtml = readonly
+      ? (history.length ? terminalEntriesHtml({ entries: history, busy: false }) : '<div class="terminal-placeholder">该会话没有网页终端命令记录。</div>')
+      : terminalEntriesHtml(term);
+    const formHtml = readonly ? '' : `<form class="terminal-form" id="terminal-form">
             <span class="terminal-prompt" id="terminal-prompt">${esc(terminalPrompt(session))}</span>
             <input class="terminal-input" id="terminal-input" data-testid="terminal-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="终端命令" placeholder="${live ? '输入命令后按 Enter 执行' : '会话已结束'}" value="${esc(term.draft || '')}" ${term.busy || !live ? 'disabled' : ''}>
             <button type="submit" class="terminal-run" id="terminal-run" data-testid="terminal-run" ${term.busy || !live ? 'disabled' : ''}>${term.busy ? '执行中…' : '执行'}</button>
-          </form>
-          <div class="terminal-status" id="terminal-status">${terminalStatusHtml(session, term)}</div>
+          </form>`;
+    const statusHtml = readonly
+      ? `<span class="badge badge--gray">只读历史</span><span>共 ${esc(commands.length)} 条终端命令 · ${esc(sessionStateText(session))}</span>`
+      : terminalStatusHtml(session, term);
+    return `${drawerHeader(readonly ? 'C2 终端记录 · 只读查看' : 'C2 网页终端 · 授权命令执行', session.canary || session.id, `${shortId(session.id, 24)} · ${sessionStateText(session)}${sessionNode(session) ? ` · ${sessionNode(session)}` : ''}`)}
+      <div class="drawer-body terminal-drawer-body">
+        <div class="terminal-toolbar">
+          <label class="terminal-select-label"><span>会话</span><select id="terminal-session-select" data-testid="terminal-session-select">${options}</select></label>
+          ${readonly ? '<span class="badge badge--gray">只读历史</span>' : `<label class="terminal-select-label"><span>命令超时</span><select id="terminal-timeout" data-testid="terminal-timeout">${timeouts}</select></label>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="terminal-clear" data-testid="terminal-clear">清空屏幕</button>
+          ${live ? `<button type="button" class="btn btn-danger btn-sm" data-action="terminate-session" data-session-id="${esc(session.id)}" data-testid="terminal-terminate">${icon('close', 13)} 中断会话</button>` : ''}`}
         </div>
-        <p class="terminal-help">支持 shell 语法与 <code>cd</code>（工作目录随结果返回并保持）；每条命令在目标主机上独立执行，stdin 关闭，超时后终止进程组。</p>
+        ${readonly
+    ? `<div class="terminal-readonly-note">${icon('shield', 15)}<span>只读查看该会话已执行的网页终端命令与返回结果；命令来自 C2 审计记录，会话结束或中断后仍保留。</span></div>`
+    : `<div class="terminal-warning">${icon('alert', 15)}<span>命令将由当前植入体在目标主机上<strong>真实执行</strong>，并写入 C2 任务结果和会话时间线；仅对授权目标使用。</span></div>`}
+        <div class="terminal-window">
+          <div class="terminal-output" id="terminal-output" role="log" aria-live="polite">${entriesHtml}</div>
+          ${formHtml}
+          <div class="terminal-status" id="terminal-status">${statusHtml}</div>
+        </div>
+        <p class="terminal-help">${readonly ? '只读查看已记录的命令与结果；需要继续操作时，请从会话列表打开在线会话的网页终端。' : '支持 shell 语法与 <code>cd</code>（工作目录随结果返回并保持）；每条命令在目标主机上独立执行，stdin 关闭，超时后终止进程组。'}</p>
       </div>`;
   }
 
@@ -1094,6 +1156,17 @@
         try { input.focus(); } catch (_error) { /* ignore */ }
       }
     }, 60);
+  }
+
+  function openTerminalHistory(sid) {
+    const session = (state.snapshot && state.snapshot.sessions || []).find((item) => item.id === sid);
+    if (!session) {
+      showToast('该 C2 会话不在当前快照中', 'error');
+      return;
+    }
+    state.lastFocus = document.activeElement;
+    state.drawer = { type: 'terminal', id: sid, readonly: true };
+    renderDrawer(true);
   }
 
   async function runTerminalCommand(command, timeout) {
@@ -1365,15 +1438,18 @@
     const results = session.results || [];
     const timeline = session.timeline || [];
     const live = isSessionLive(session);
+    const terminalUsage = sessionTerminalUsage(session);
+    const terminalCount = terminalUsage.count;
     return `${drawerHeader('C2 会话取证', session.canary || session.id, `${shortId(session.id, 24)} · ${sessionStateText(session)}`)}
       <div class="drawer-body">
-        ${live ? `<div class="drawer-section terminal-launch"><button type="button" class="btn btn-primary btn-sm" data-action="open-terminal" data-session-id="${esc(session.id)}" data-testid="session-drawer-terminal">${icon('terminal', 15)} 打开网页终端</button><button type="button" class="btn btn-danger btn-sm" data-action="terminate-session" data-session-id="${esc(session.id)}" data-testid="session-terminate-${esc(session.id)}">${icon('close', 15)} 中断会话</button><span class="terminal-launch-note">授权命令将在目标主机真实执行；中断后植入体在下一次轮询时退出</span></div>` : ''}
+        ${(live || terminalCount) ? `<div class="drawer-section terminal-launch">${live ? `<button type="button" class="btn btn-primary btn-sm" data-action="open-terminal" data-session-id="${esc(session.id)}" data-testid="session-drawer-terminal">${icon('terminal', 15)} 打开网页终端</button>` : ''}${terminalCount ? `<button type="button" class="btn btn-ghost btn-sm" data-action="open-terminal-history" data-session-id="${esc(session.id)}" data-testid="session-drawer-terminal-history">${icon('terminal', 15)} 查看终端记录${live ? '' : `（${esc(terminalCount)}）`}</button>` : ''}${live ? `<button type="button" class="btn btn-danger btn-sm" data-action="terminate-session" data-session-id="${esc(session.id)}" data-testid="session-terminate-${esc(session.id)}">${icon('close', 15)} 中断会话</button>` : ''}<span class="terminal-launch-note">${live ? '授权命令将在目标主机真实执行；中断后植入体在下一次轮询时退出' : '只读查看该会话已执行的终端命令与结果'}</span></div>` : ''}
         <div class="drawer-section"><div class="drawer-chips">${sessionBadgeHtml(session)}${scopeBadge(session.scope)}<span class="badge badge--gray">${esc(shortId(session.id, 18))}</span></div>
           <div class="kv-grid">
             ${kv('攻击者 IP', session.src || '—', true)}${kv('User-Agent', session.user_agent || '—')}
             ${kv('握手时间', fmtDateTime(session.started_at))}${kv('会话模式', session.unlimited ? '不限时' : '限时')}
             ${kv('计划结束', session.unlimited ? '不限时' : fmtDateTime(session.ended_at))}${session.terminated_at ? kv('中断时间', fmtDateTime(session.terminated_at)) : ''}
             ${kv('持续时长', fmtDuration(session.duration_seconds))}${kv('PID', session.pid ?? '—', true)}
+            ${kv('终端首次使用', terminalUsage.first ? fmtDateTime(terminalUsage.first) : '—')}${kv('终端最近使用', terminalUsage.last ? fmtDateTime(terminalUsage.last) : '—')}
             ${kv('启动令牌', session.token || '—', true)}${kv('a_hash', session.a_hash || '—', true)}
             ${kv('植入体 SHA-256', session.implant_sha256 || '—', true)}
           </div>
@@ -1469,6 +1545,8 @@
         openDrawer({ type: 'session', id: target.dataset.sessionId });
       } else if (action === 'open-terminal') {
         openTerminal(target.dataset.sessionId);
+      } else if (action === 'open-terminal-history') {
+        openTerminalHistory(target.dataset.sessionId);
       } else if (action === 'terminate-session') {
         terminateSession(target.dataset.sessionId);
       } else if (action === 'open-shell') {

@@ -3476,6 +3476,25 @@ input {
   color: #f5dca0;
 }
 
+.terminal-readonly-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  border-radius: 9px;
+  color: #a9c9df;
+  background: var(--blue-soft);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.terminal-readonly-note .ico {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--blue);
+}
+
 .terminal-window {
   display: flex;
   flex: 1;

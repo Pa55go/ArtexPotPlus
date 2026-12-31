@@ -30,6 +30,7 @@ MAX_OUTPUT = 20000
 MAX_TRANSCRIPT = 20000
 SHELL_TRANSCRIPT_DIR = "shell-transcripts"
 _SHELL_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+_TERMINAL_CACHE: dict[str, dict] = {}
 
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
@@ -332,6 +333,63 @@ def export_shell_transcript(out_dir: str, sid: str, data: bytes) -> str | None:
     except OSError as exc:
         log.warning("could not export shell transcript %s: %s", sid, exc)
         return None
+
+
+def collect_terminal_events(path: str) -> dict[str, list[dict]]:
+    """Incrementally read web-terminal command audit rows from the full C2 timeline.
+
+    The snapshot only keeps a tail of the timeline for the event stream, but an
+    unlimited session can produce far more poll rows than tail capacity. Terminal
+    command history is therefore collected from the whole file with a per-file
+    byte-offset cache, so previously executed commands remain viewable after the
+    session ends (and after collector cycles) without rescanning the full file.
+    """
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return {}
+    cache = _TERMINAL_CACHE.get(path)
+    identity = (stat.st_dev, stat.st_ino)
+    if cache is None or cache.get("identity") != identity or stat.st_size < cache.get("offset", 0):
+        cache = {"identity": identity, "offset": 0, "partial": b"", "events": {}}
+        _TERMINAL_CACHE[path] = cache
+    if stat.st_size > cache["offset"]:
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(cache["offset"])
+                data = handle.read()
+        except OSError:
+            return {}
+        cache["offset"] += len(data)
+        data = cache["partial"] + data
+        lines = data.split(b"\n")
+        cache["partial"] = lines.pop()
+        for line in lines:
+            if b"web_terminal" not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except (UnicodeDecodeError, ValueError):
+                continue
+            if not isinstance(rec, dict) or rec.get("ev") != "web_terminal":
+                continue
+            sid = rec.get("sid")
+            command = rec.get("command")
+            if not isinstance(sid, str) or not sid or not isinstance(command, str):
+                continue
+            command_id = str(rec.get("id") or "")
+            if not command_id:
+                command_id = "t%s" % rec.get("t", "")
+            cache["events"].setdefault(sid, {})[command_id] = {
+                "id": command_id,
+                "ts": rec.get("iso") or iso_from_epoch(rec.get("t")),
+                "epoch": rec.get("t"),
+                "user": rec.get("user"),
+                "by": rec.get("by"),
+                "command": command,
+                "canary": rec.get("canary"),
+            }
+    return {sid: list(records.values()) for sid, records in cache["events"].items()}
 
 
 class Config:
@@ -873,6 +931,7 @@ def collect_c2_sessions(cfg: Config, sink: EventSink, c2_data: dict, beacons: li
     base = os.path.join(cfg.c2_state, "c2", "v2")
     now = now_epoch()
     timeline = c2_data.get("timeline") or []
+    terminal_events = collect_terminal_events(os.path.join(base, "timeline.jsonl"))
     sessions: list[dict] = []
     for path in json_files(os.path.join(base, "sessions"), "*.json"):
         rec = load_json(path)
@@ -880,6 +939,8 @@ def collect_c2_sessions(cfg: Config, sink: EventSink, c2_data: dict, beacons: li
             continue
         sid = rec.get("sid") or os.path.basename(path)[:-5]
         canary = rec.get("canary")
+        terminal_commands = sorted(terminal_events.get(sid, []),
+                                   key=lambda item: parse_ts(item.get("epoch") or item.get("ts")) or 0)
         start_epoch = parse_ts(rec.get("hs_t")) or parse_ts(rec.get("hello_ts"))
         end_epoch = parse_ts(rec.get("end"))
         terminated_epoch = parse_ts(rec.get("terminated_at"))
@@ -948,6 +1009,7 @@ def collect_c2_sessions(cfg: Config, sink: EventSink, c2_data: dict, beacons: li
             "beacons": [b for b in beacons if b.get("canary") == canary],
             "results": results,
             "timeline": timeline_for_sid,
+            "terminal_commands": terminal_commands,
         }
         sessions.append(session)
     sessions.sort(key=lambda s: parse_ts(s.get("started_at")) or 0, reverse=True)
